@@ -33,7 +33,7 @@ Available for **IntelliJ Platform 2024.1+** and **VS Code 1.90+**.
 
 - [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=me-tool.commit-helper-me-tool) — extension ID `me-tool.commit-helper-me-tool`.
 - The Marketplace listing was submitted under Trusted Publishing. While verification is pending,
-  install the VSIX from [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.3.0).
+  install the VSIX from [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.2).
 - In VS Code: **Extensions → ... → Install from VSIX...**.
 
 ## Features
@@ -65,7 +65,7 @@ Available for **IntelliJ Platform 2024.1+** and **VS Code 1.90+**.
 The model must assign every checked file to exactly one group. Unknown, missing or duplicate files
 reject the plan. Invalid output is retried once, then falls back to deterministic grouping.
 
-> Smart split is **file-level** in 0.3.0. It does not split individual hunks inside one file.
+> Smart split is **file-level** in 0.2.2. It does not split individual hunks inside one file.
 
 ## Safety boundaries
 
