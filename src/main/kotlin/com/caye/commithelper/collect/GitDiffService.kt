@@ -195,6 +195,49 @@ class GitDiffService(private val project: Project) {
         return output
     }
 
+    /**
+     * Orca-style staged-only change set. Reads exactly `git diff --cached`; untracked and
+     * unstaged files are deliberately not included.
+     */
+    fun collectStaged(root: File, includeDiff: Boolean): List<FileChange> {
+        val statusHandler = GitLineHandler(project, root, GitCommand.DIFF)
+        statusHandler.addParameters("--cached", "--name-status")
+        val status = try {
+            Git.getInstance().runCommand(statusHandler).output
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (status.isEmpty()) return emptyList()
+        val diffText = if (includeDiff) {
+            val diffHandler = GitLineHandler(project, root, GitCommand.DIFF)
+            diffHandler.addParameters("--cached", "--no-color", "--unified=3")
+            try {
+                Git.getInstance().runCommand(diffHandler).output.joinToString("\n")
+            } catch (_: Exception) {
+                ""
+            }
+        } else ""
+        val blocks = if (includeDiff) DiffBlockParser.parse(diffText) else emptyList()
+        return status.mapNotNull { line ->
+            val parts = line.split('\t')
+            if (parts.size < 2) return@mapNotNull null
+            val code = parts[0].trim()
+            val path = parts.last().trim()
+            if (path.isBlank()) return@mapNotNull null
+            val kind = when {
+                code.startsWith("A") -> ChangeKind.ADDED
+                code.startsWith("D") -> ChangeKind.DELETED
+                code.startsWith("R") -> ChangeKind.RENAMED
+                code.startsWith("M") -> ChangeKind.MODIFIED
+                else -> ChangeKind.UNKNOWN
+            }
+            val block = blocks.firstOrNull { it.path == path }
+                ?: blocks.firstOrNull { it.path.endsWith(path) || path.endsWith(it.path) }
+            val (added, removed) = block?.let { DiffBlockParser.countLines(it.text) } ?: (0 to 0)
+            FileChange(path = path, kind = kind, added = added, removed = removed, diffText = block?.text.orEmpty())
+        }
+    }
+
     /** Untracked files are read straight from disk; huge files are skipped. */
     private fun readFileContent(file: File): String? = try {
         if (file.isFile && file.length() <= MAX_UNVERSIONED_BYTES) file.readText() else null
