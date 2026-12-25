@@ -58,7 +58,15 @@
         <action id="com.caye.commithelper.SuggestCommitSplit" class="com.caye.commithelper.action.SuggestCommitSplitAction" icon="AllIcons.Actions.SplitVertically" text="Suggest Commit Split" description="Suggest atomic commit groups; commit one group with an editable message and optionally push">
       <add-to-group group-id="Vcs.MessageActionGroup" anchor="after" relative-to-action="com.caye.commithelper.FormatCommitMessage" />
     </action>
-    <action id="com.caye.commithelper.GenerateChangelog"
+    <action id="com.caye.commithelper.ReleaseFlow"
+                class="com.caye.commithelper.action.ReleaseFlowAction"
+                icon="AllIcons.Actions.Refresh"
+                text="Commit / Push / Tag (LLM)"
+                description="Suggest branch and tag with LLM, then commit, push and create an annotated tag">
+            <add-to-group group-id="Vcs.MessageActionGroup" anchor="after"
+                          relative-to-action="com.caye.commithelper.SuggestCommitSplit"/>
+        </action>
+        <action id="com.caye.commithelper.GenerateChangelog"
                 class="com.caye.commithelper.action.GenerateChangelogAction"
                 icon="AllIcons.Actions.ShowAsTree"
                 text="Generate Changelog / PR Description"
