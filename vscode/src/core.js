@@ -338,8 +338,91 @@ function findIssue(text) {
   return match ? match[1] : null;
 }
 
+
+function stripFence(raw) {
+  let text = String(raw || '').trim();
+  if (text.startsWith('\x60\x60\x60')) {
+    const body = text.replace(/^\x60\x60\x60[^\n]*\n?/, '');
+    const end = body.lastIndexOf('\x60\x60\x60');
+    text = (end >= 0 ? body.slice(0, end) : body).trim();
+  }
+  return text;
+}
+
+function parseReleaseObject(raw) {
+  const text = stripFence(raw);
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    try { return JSON.parse(text.slice(start, end + 1)); } catch (_) { /* ignore */ }
+  }
+  try { return JSON.parse(text); } catch (_) { return null; }
+}
+
+function parseReleaseBranch(raw) {
+  const object = parseReleaseObject(raw);
+  if (object && typeof object.branchName === 'string') return object.branchName.trim();
+  if (object && typeof object.name === 'string') return object.name.trim();
+  const first = stripFence(raw).split(/\r?\n/).map((x) => x.trim()).find(Boolean) || '';
+  return first.replace(/^branch(Name)?\s*[:=]\s*/i, '').replace(/^\x60|\x60$/g, '').trim();
+}
+
+function parseReleaseTag(raw) {
+  const object = parseReleaseObject(raw);
+  if (object) {
+    const name = String(object.tagName || object.tag || object.name || '').trim();
+    const message = String(object.tagMessage || object.message || object.description || '').trim();
+    if (name) return { tagName: name, tagMessage: message };
+  }
+  const lines = stripFence(raw).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  if (!lines.length) return null;
+  return { tagName: lines[0].replace(/^\x60|\x60$/g, ''), tagMessage: lines.slice(1).join('\n') };
+}
+
+function validReleaseRef(name, branch) {
+  const value = String(name || '').trim();
+  if (!value || value.length > 240) return false;
+  if (value.startsWith('-') || value.endsWith('/') || value.startsWith('/') || value.endsWith('.')) return false;
+  if (value.includes('..') || value.includes('//') || value.includes('@{') || value.includes('\\')) return false;
+  if (value.endsWith('.lock')) return false;
+  if (/\s/.test(value)) return false;
+  if (/[~^:?*\[\]]/.test(value)) return false;
+  if (branch && value === '@') return false;
+  return true;
+}
+
+function buildReleaseBranchPrompt(commitMessage, diffText, examples, branches) {
+  return [
+    'You are naming the Git branch for the current change set.',
+    'Follow these user branch-name examples freely; do not enforce SemVer or a fixed prefix.',
+    ...examples.slice(0, 10).map((x) => '- ' + x),
+    '',
+    'Recent local branches:',
+    ...branches.slice(0, 60).map((x) => '- ' + x),
+    '',
+    'Commit message:', String(commitMessage || '').slice(0, 4000), '',
+    'Code change diff:', String(diffText || '').slice(0, 12000), '',
+    'Return STRICT JSON only, no Markdown: {"branchName":"...","reason":"..."}',
+    'branchName must be a valid, unique Git branch name.',
+  ].join('\n');
+}
+
+function buildReleaseTagPrompt(commitMessage, diffText, branchName, tagRules, existingTags) {
+  return [
+    'You are creating an annotated Git tag name and its message.',
+    'User tag examples/rules (verbatim):', String(tagRules || '').slice(0, 4000), '',
+    'Existing tags:', ...existingTags.slice(0, 80).map((x) => '- ' + x), '',
+    'Branch: ' + branchName,
+    'Commit message:', String(commitMessage || '').slice(0, 4000), '',
+    'Code change diff:', String(diffText || '').slice(0, 12000), '',
+    'Return STRICT JSON only, no Markdown: {"tagName":"...","tagMessage":"..."}',
+    'tagName must be a valid, unique Git tag name. tagMessage is the annotated tag message.',
+  ].join('\n');
+}
+
 module.exports = {
   DEFAULT_TYPES,
+  buildReleaseBranchPrompt, buildReleaseTagPrompt, parseReleaseBranch, parseReleaseTag, validReleaseRef,
   DETAIL_MARKER,
   buildFormatPrompt,
   buildPrompt,
