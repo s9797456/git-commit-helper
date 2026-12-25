@@ -76,6 +76,14 @@ class CommitHelperSettings : PersistentStateComponent<CommitHelperSettings.State
         var showGenerateAction: Boolean = true
         var showFormatAction: Boolean = false
         var showContextAction: Boolean = true
+        var showReleaseAction: Boolean = true
+
+        // --- 0.2.3 LLM release flow ---
+        var stagedOnly: Boolean = false
+        var branchExamples: MutableList<String> = mutableListOf(
+            "feat/00.01.00", "feat/v00.01.01", "feat/00.02.00",
+        )
+        var tagRules: String = "v00.01.00.261224.02.dev\nv00.01.00.261224.01.Beta"
 
         var skipCiPresets: MutableList<String> = mutableListOf()
         var skipCiPosition: SkipCiPosition = SkipCiPosition.END
