@@ -302,7 +302,7 @@ class OrganizeCommitMessageAction : AnAction() {
         val project = e.project ?: return
         OnboardingNotifier.onActionStarted(project)
         val context = CommitContextAdapter.read(project, e.dataContext)
-        if (context.isEmpty) {
+        if (context.isEmpty && !CommitHelperSettings.getInstance().state.stagedOnly) {
             Notifier.warn(project, context.readFailure ?: CommitHelperBundle.message("error.noChangesChecked"))
             return
         }
@@ -329,7 +329,7 @@ class GenerateWithContextAction : AnAction() {
         val project = e.project ?: return
         OnboardingNotifier.onActionStarted(project)
         val context = CommitContextAdapter.read(project, e.dataContext)
-        if (context.isEmpty) {
+        if (context.isEmpty && !CommitHelperSettings.getInstance().state.stagedOnly) {
             Notifier.warn(project, context.readFailure ?: CommitHelperBundle.message("error.noChangesChecked"))
             return
         }
