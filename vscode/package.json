@@ -2,7 +2,7 @@
   "name": "commit-helper-me-tool",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.1.0",
+  "version": "0.2.3",
   "publisher": "me-tool",
   "license": "Apache-2.0",
   "repository": {
@@ -40,7 +40,7 @@
   "scripts": {
     "test": "node --test",
     "check": "node --check extension.js && node --check src/core.js",
-    "package": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && npx --yes @vscode/vsce@latest package --out dist/commit-helper-me-tool-0.1.0.vsix"
+    "package": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && npx --yes @vscode/vsce@latest package --out dist/commit-helper-me-tool-0.2.3.vsix"
   },
   "contributes": {
     "commands": [
@@ -77,6 +77,11 @@
       {
         "command": "commitHelper.showOutput",
         "title": "%command.showOutput%",
+        "category": "%category%"
+      },
+      {
+        "command": "commitHelper.releaseFlow",
+        "title": "%command.releaseFlow%",
         "category": "%category%"
       }
     ],
@@ -227,6 +232,33 @@
             "build"
           ],
           "description": "%config.types.desc%"
+        },
+        "commitHelper.stagedOnly": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.stagedOnly.desc%"
+        },
+        "commitHelper.branchExamples": {
+          "type": "array",
+          "default": [
+            "feat/00.01.00",
+            "feat/v00.01.01",
+            "feat/00.02.00"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "%config.branchExamples.desc%"
+        },
+        "commitHelper.tagRules": {
+          "type": "string",
+          "default": "v00.01.00.261224.02.dev\nv00.01.00.261224.01.Beta",
+          "description": "%config.tagRules.desc%"
+        },
+        "commitHelper.showReleaseAction": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.showReleaseAction.desc%"
         }
       }
     }
