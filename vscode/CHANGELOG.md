@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- Add LLM branch/tag suggestions, independent commit / push / tag checkboxes, annotated tag with LLM message, optional pre-tag merge, staged-only mode.
+
 ## 0.1.0
 
 - 首个 VS Code MVP：Generate / Generate with Context / Format。
