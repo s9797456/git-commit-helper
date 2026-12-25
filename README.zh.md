@@ -33,7 +33,7 @@
 
 - [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=me-tool.commit-helper-me-tool)，扩展 ID `me-tool.commit-helper-me-tool`。
 - Marketplace 已通过 Trusted Publishing 提交；验证完成前，请从
-  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.2) 安装 VSIX。
+  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.3) 安装 VSIX。
 - VS Code 内：**Extensions → ... → Install from VSIX...**。
 
 ## 功能
@@ -62,7 +62,7 @@
 模型必须把每个勾选文件恰好分到一个组；未知、遗漏或重复文件会拒绝计划。模型输出非法时
 重试一次，之后回退到确定性分组。
 
-> 0.2.2 的智能拆分是**文件级**的，不会拆分同一个文件内部的 hunk。
+> 0.2.3 的智能拆分是**文件级**的，不会拆分同一个文件内部的 hunk。
 
 ## 安全边界
 
