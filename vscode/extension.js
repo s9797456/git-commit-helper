@@ -29,6 +29,7 @@ function activate(extensionContext) {
     vscode.commands.registerCommand('commitHelper.generate', () => runGenerate(false)),
     vscode.commands.registerCommand('commitHelper.generateWithContext', () => runGenerate(true)),
     vscode.commands.registerCommand('commitHelper.format', () => formatMessage()),
+    vscode.commands.registerCommand('commitHelper.releaseFlow', () => runReleaseFlow()),
     vscode.commands.registerCommand('commitHelper.setApiKey', () => setApiKey()),
     vscode.commands.registerCommand('commitHelper.testConnection', () => testConnection()),
     vscode.commands.registerCommand('commitHelper.openSettings', () =>
@@ -66,6 +67,10 @@ function getConfig() {
     confirmBeforeSending: config.get('confirmBeforeSending', true),
     includeDiff: config.get('includeDiff', true),
     maxDiffChars: config.get('maxDiffChars', 60000),
+    stagedOnly: config.get('stagedOnly', false),
+    branchExamples: config.get('branchExamples', ['feat/00.01.00', 'feat/v00.01.01', 'feat/00.02.00']),
+    tagRules: config.get('tagRules', 'v00.01.00.261224.02.dev\nv00.01.00.261224.01.Beta'),
+    showReleaseAction: config.get('showReleaseAction', true),
     maxTokens: config.get('maxTokens', 4096),
     timeoutSeconds: config.get('timeoutSeconds', 120),
     formatTemplate: config.get('formatTemplate', '{subject}\n\n{items}'),
@@ -193,6 +198,7 @@ async function collectChanges(root, config) {
     changes: filtered.included,
     omitted: filtered.omitted,
     diffText,
+    usedStaged: useStaged,
     fileListText: core.fileListText(filtered.included),
   };
 }
@@ -616,6 +622,221 @@ async function formatMessage() {
     }
     log('Format failed: ' + message);
     vscode.window.showErrorMessage(t('Commit Helper failed: ' + message, 'Commit Helper 失败：' + message));
+  }
+}
+
+
+function listLines(output) {
+  return String(output || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+}
+
+async function gitFlow(root, args) {
+  try {
+    return await git(root, args);
+  } catch (error) {
+    const detail = String((error && (error.stderr || error.message)) || error).trim();
+    throw new Error('git ' + args.join(' ') + ': ' + detail);
+  }
+}
+
+function pickReleaseSteps() {
+  return new Promise((resolve) => {
+    const quickPick = vscode.window.createQuickPick();
+    quickPick.title = t('Commit Helper: choose steps', 'Commit Helper：选择执行步骤');
+    quickPick.canSelectMany = true;
+    const items = [
+      { label: 'commit', description: t('Commit the selected changes', '提交当前勾选变更'), picked: true },
+      { label: 'push', description: t('Push the branch and set upstream', '推送分支并设置 upstream'), picked: false },
+      { label: 'tag', description: t('Create and push an annotated tag', '创建并推送 annotated tag'), picked: false },
+    ];
+    quickPick.items = items;
+    quickPick.selectedItems = items.filter((item) => item.picked);
+    let settled = false;
+    quickPick.onDidAccept(() => {
+      if (settled) return;
+      settled = true;
+      const chosen = quickPick.selectedItems.map((item) => item.label);
+      quickPick.hide();
+      resolve(chosen);
+    });
+    quickPick.onDidHide(() => {
+      if (settled) return;
+      settled = true;
+      resolve([]);
+    });
+    quickPick.show();
+  });
+}
+
+async function runReleaseFlow() {
+  let generation;
+  try {
+    generation = await getRepository();
+  } catch (error) {
+    vscode.window.showErrorMessage(error.message);
+    return;
+  }
+  const { repo, root } = generation;
+  const config = getConfig();
+  if (config.provider === 'local') {
+    vscode.window.showWarningMessage(t('The LLM flow needs a configured provider.', '一键 LLM 流程需要配置 Provider。'));
+    return;
+  }
+  let message = String((repo.inputBox && repo.inputBox.value) || '').trim();
+  if (!message) {
+    await runGenerate(false);
+    message = String((repo.inputBox && repo.inputBox.value) || '').trim();
+    if (!message) return;
+  }
+  const collectConfig = Object.assign({}, config, { scope: config.stagedOnly ? 'staged' : config.scope });
+  let collected;
+  try {
+    collected = await collectChanges(root, collectConfig);
+  } catch (error) {
+    vscode.window.showErrorMessage(error.message);
+    return;
+  }
+  const apiKey = await getApiKey(config.provider);
+  if (!apiKey) {
+    vscode.window.showWarningMessage(t('Set an API key first.', '请先设置 API Key。'));
+    return;
+  }
+  let branches = [];
+  let tags = [];
+  try {
+    branches = listLines((await git(root, ['branch', '--format=%(refname:short)'])).stdout);
+    tags = listLines((await git(root, ['tag', '--sort=-creatordate'])).stdout).slice(0, 120);
+  } catch (error) {
+    vscode.window.showErrorMessage(error.message);
+    return;
+  }
+
+  let branchSuggestion = '';
+  let tagSuggestion = null;
+  try {
+    await vscode.window.withProgress({
+      location: vscode.ProgressLocation.Notification,
+      title: t('Commit Helper: suggesting branch and tag...', 'Commit Helper：正在生成分支和 tag 建议...'),
+      cancellable: true,
+    }, async (progress, token) => {
+      const branchPrompt = core.buildReleaseBranchPrompt(message, collected.diffText, config.branchExamples || [], branches);
+      const rawBranch = await callProvider(config.provider, config, apiKey, branchPrompt, token, config.maxTokens);
+      branchSuggestion = core.parseReleaseBranch(rawBranch);
+      const rawTag = await callProvider(config.provider, config, apiKey,
+        core.buildReleaseTagPrompt(message, collected.diffText, branchSuggestion, config.tagRules || '', tags), token, config.maxTokens);
+      tagSuggestion = core.parseReleaseTag(rawTag);
+    });
+  } catch (error) {
+    vscode.window.showWarningMessage(t('LLM suggestion failed; enter the branch/tag manually: ' + error.message,
+      'LLM 建议失败，将允许手动填写分支/tag：' + error.message));
+  }
+
+  const branchName = await vscode.window.showInputBox({
+    title: t('Commit Helper: branch name', 'Commit Helper：分支名'),
+    prompt: t('A new branch is created from the current HEAD and checked out.', '将从当前 HEAD 新建并切换到该分支。'),
+    value: branchSuggestion,
+    ignoreFocusOut: true,
+    validateInput: (value) => {
+      if (!core.validReleaseRef(value, true)) return t('Invalid branch name.', '分支名不合法。');
+      if (branches.includes(value.trim())) return t('Branch already exists.', '分支已存在。');
+      return null;
+    },
+  });
+  if (branchName === undefined) return;
+
+  const steps = await pickReleaseSteps();
+  if (!steps.length) return;
+  const commit = steps.includes('commit');
+  const push = steps.includes('push');
+  const tag = steps.includes('tag');
+  let tagName = '';
+  let tagMessage = '';
+  let mergeTarget = '';
+  if (tag) {
+    tagName = await vscode.window.showInputBox({
+      title: t('Commit Helper: tag name', 'Commit Helper：tag 名'),
+      value: tagSuggestion && tagSuggestion.tagName ? tagSuggestion.tagName : '',
+      ignoreFocusOut: true,
+      validateInput: (value) => {
+        if (!core.validReleaseRef(value, false)) return t('Invalid tag name.', 'tag 名不合法。');
+        if (tags.includes(value.trim())) return t('Tag already exists.', 'tag 已存在。');
+        return null;
+      },
+    });
+    if (tagName === undefined) return;
+    tagMessage = await vscode.window.showInputBox({
+      title: t('Commit Helper: tag message', 'Commit Helper：tag message'),
+      value: tagSuggestion && tagSuggestion.tagMessage ? tagSuggestion.tagMessage : '',
+      prompt: t('Annotated tag message (single line).', 'annotated tag 说明（单行）。'),
+      ignoreFocusOut: true,
+    });
+    if (tagMessage === undefined) return;
+    if (!tagMessage.trim()) {
+      vscode.window.showWarningMessage(t('Annotated tag message is required.', '必须填写 annotated tag message。'));
+      return;
+    }
+    if (push) {
+      const choice = await vscode.window.showQuickPick(
+        [t('(do not merge)', '（不合并）')].concat(branches),
+        { placeHolder: t('Merge to target branch before tagging (optional)', '打 tag 前合并到目标分支（可选）') },
+      );
+      if (choice === undefined) return;
+      mergeTarget = choice === t('(do not merge)', '（不合并）') ? '' : choice;
+    }
+  }
+
+  if (push || tag) {
+    const remotes = listLines((await git(root, ['remote'])).stdout);
+    if (!remotes.length) {
+      vscode.window.showErrorMessage(t('No Git remote is configured.', '没有配置 Git remote。'));
+      return;
+    }
+  }
+  const summary = [t('Create branch: ', '新建分支：') + branchName.trim(), commit ? 'commit' : '', push ? 'push' : '',
+    tag ? 'tag ' + tagName.trim() + (mergeTarget ? ' (merge to ' + mergeTarget + ')' : '') : ''].filter(Boolean).join(' | ');
+  const confirm = await vscode.window.showWarningMessage(t('Execute: ', '执行：') + summary, { modal: true },
+    t('Execute', '执行'));
+  if (confirm !== t('Execute', '执行')) return;
+
+  try {
+    await vscode.window.withProgress({
+      location: vscode.ProgressLocation.Notification,
+      title: t('Commit Helper: executing...', 'Commit Helper：执行中...'),
+      cancellable: false,
+    }, async () => {
+      await gitFlow(root, ['checkout', '-b', branchName.trim()]);
+      if (commit) {
+        if (collected.usedStaged) {
+          await gitFlow(root, ['commit', '-m', message]);
+        } else {
+          const paths = (collected.changes || []).map((change) => change.path);
+          if (!paths.length) throw new Error('No paths to commit.');
+          await gitFlow(root, ['add', '-A', '--'].concat(paths));
+          await gitFlow(root, ['commit', '-m', message, '--'].concat(paths));
+        }
+      }
+      const remotes = listLines((await git(root, ['remote'])).stdout);
+      const remote = remotes.includes('origin') ? 'origin' : remotes[0];
+      if (push) await gitFlow(root, ['push', '-u', remote, branchName.trim()]);
+      if (tag) {
+        if (mergeTarget) {
+          await gitFlow(root, ['checkout', mergeTarget]);
+          try {
+            await gitFlow(root, ['merge', '--no-ff', branchName.trim()]);
+          } catch (error) {
+            try { await git(root, ['merge', '--abort']); } catch (_) { /* ignore */ }
+            throw new Error('Merge failed (merge aborted): ' + error.message);
+          }
+          await gitFlow(root, ['push', '-u', remote, mergeTarget]);
+        }
+        await gitFlow(root, ['tag', '-a', tagName.trim(), '-m', tagMessage.trim()]);
+        await gitFlow(root, ['push', remote, 'refs/tags/' + tagName.trim()]);
+      }
+      vscode.window.showInformationMessage(t('Commit Helper: release flow completed.', 'Commit Helper：发布流程完成。'));
+    });
+  } catch (error) {
+    log('Release flow failed: ' + error.message);
+    vscode.window.showErrorMessage(t('Release flow stopped: ' + error.message, '发布流程已停止：' + error.message));
   }
 }
 
