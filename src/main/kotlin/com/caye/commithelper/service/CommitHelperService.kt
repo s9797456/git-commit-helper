@@ -83,11 +83,16 @@ class CommitHelperService(private val project: Project) {
         val state = settings.state
         indicator?.text = CommitHelperBundle.message("progress.collectingChanges")
 
-        val files = GitDiffService(project).collect(
-            changes = context.includedChanges,
-            unversioned = context.unversionedFiles(),
-            includeDiff = state.includeDiff,
-        )
+        val stagedRoot = if (state.stagedOnly) stagedRoot(context) else null
+        val files = if (stagedRoot != null) {
+            GitDiffService(project).collectStaged(stagedRoot, state.includeDiff)
+        } else {
+            GitDiffService(project).collect(
+                changes = context.includedChanges,
+                unversioned = context.unversionedFiles(),
+                includeDiff = state.includeDiff,
+            )
+        }
         if (files.isEmpty()) {
             return GenerationOutcome(
                 text = "",
@@ -96,7 +101,7 @@ class CommitHelperService(private val project: Project) {
             )
         }
 
-        val root = repoRoot(context, files)
+        val root = stagedRoot ?: repoRoot(context, files)
         val gitOps = GitOps.forPath(project, root)
         val recentSubjects = gitOps?.recentSubjects(20).orEmpty()
         val language = LanguageDetector.forOption(state.language, recentSubjects)
@@ -656,6 +661,15 @@ If there is a subject but no usable item, put the concrete change in one item in
         if (filterResult.included.any { it.diffText.isNotBlank() }) return null
         if (files.all { ExclusionRules.isBinaryPath(it.path) }) return null
         return CommitHelperBundle.message("warning.diffUnavailable")
+    }
+
+    private fun stagedRoot(context: CommitContext): File? {
+        context.includedChanges.asSequence().mapNotNull { change ->
+            (change.afterRevision?.file ?: change.beforeRevision?.file)?.ioFile?.parentFile
+        }.mapNotNull { GitRootLocator.findRoot(it) }.firstOrNull()?.let { return it }
+        context.unversionedFiles().asSequence().mapNotNull { GitRootLocator.findRoot(it.parentFile) }
+            .firstOrNull()?.let { return it }
+        return project.basePath?.let { GitRootLocator.findRoot(File(it)) }
     }
 
     private fun repoRoot(context: CommitContext, files: List<FileChange>): File? {
