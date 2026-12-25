@@ -115,3 +115,19 @@ test('detectLanguage and findIssue', () => {
   assert.equal(core.findIssue('feature/PROJ-123-add-cache'), 'PROJ-123');
   assert.equal(core.findIssue('main'), null);
 });
+
+
+test('release helpers parse branch and tag suggestions', () => {
+  assert.equal(core.parseReleaseBranch('{"branchName":"feat/00.02.01"}'), 'feat/00.02.01');
+  assert.equal(core.parseReleaseBranch('feat/00.03.00'), 'feat/00.03.00');
+  const tag = core.parseReleaseTag('{"tagName":"v00.01.00.261225.01.dev","tagMessage":"Release notes"}');
+  assert.equal(tag.tagName, 'v00.01.00.261225.01.dev');
+  assert.equal(tag.tagMessage, 'Release notes');
+});
+
+test('release helpers validate Git ref names', () => {
+  assert.equal(core.validReleaseRef('feat/00.02.01', true), true);
+  assert.equal(core.validReleaseRef('v00.01.00.261224.01.Beta', false), true);
+  assert.equal(core.validReleaseRef('feat 00.02.01', true), false);
+  assert.equal(core.validReleaseRef('bad..tag', false), false);
+});
