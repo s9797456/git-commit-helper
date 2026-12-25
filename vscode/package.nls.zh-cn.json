@@ -32,5 +32,10 @@
   "config.formatTemplate.desc": "最终消息布局，支持 {subject}、{items}、{issue}、{skeleton}。",
   "config.itemLine.desc": "每条事项的渲染方式，支持 {type}、{scope}、{scopeRaw}、{text}。",
   "config.prompt.desc": "提示词模板，支持 {language}、{format}、{diff}、{fileList}、{types}、{extraContext}；缺少 diff/fileList 时会自动追加。",
-  "config.types.desc": "允许的 Conventional Commit 类型。"
+  "config.types.desc": "允许的 Conventional Commit 类型。",
+  "command.releaseFlow": "一键提交 / 推送 / Tag（LLM）",
+  "config.stagedOnly.desc": "生成提交消息时仅使用已暂存的变更。",
+  "config.branchExamples.desc": "用于 LLM 的分支名示例（建议 3 条）。",
+  "config.tagRules.desc": "用于 LLM 的 tag 示例/规则，独立于分支名。",
+  "config.showReleaseAction.desc": "显示一键 提交/推送/Tag（LLM）命令。"
 }
