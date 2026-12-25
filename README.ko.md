@@ -33,7 +33,7 @@
 
 - [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=me-tool.commit-helper-me-tool), 확장 ID `me-tool.commit-helper-me-tool`
 - Marketplace에는 Trusted Publishing으로 제출되었습니다. 검증이 끝나기 전에는
-  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.2)의 VSIX를 설치하세요.
+  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.3)의 VSIX를 설치하세요.
 - VS Code에서 **Extensions → ... → Install from VSIX...**
 
 ## 기능
@@ -63,7 +63,7 @@
 선택한 모든 파일은 정확히 하나의 그룹에 속해야 합니다. 알 수 없거나 누락/중복된 파일이 있으면
 계획을 거부합니다. 잘못된 출력은 한 번 재시도하고, 이후 결정적 그룹화로 폴백합니다.
 
-> 0.2.2의 스마트 분할은 **파일 단위**입니다. 한 파일 내부의 hunk를 나누지는 않습니다.
+> 0.2.3의 스마트 분할은 **파일 단위**입니다. 한 파일 내부의 hunk를 나누지는 않습니다.
 
 ## 안전 경계
 
