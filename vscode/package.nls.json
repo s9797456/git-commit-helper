@@ -32,5 +32,10 @@
   "config.formatTemplate.desc": "Layout of the final message. Supports {subject}, {items}, {issue} and {skeleton}.",
   "config.itemLine.desc": "How each item is rendered. Supports {type}, {scope}, {scopeRaw} and {text}.",
   "config.prompt.desc": "Prompt template. Supports {language}, {format}, {diff}, {fileList}, {types} and {extraContext}; omitted diff/fileList blocks are appended automatically.",
-  "config.types.desc": "Allowed Conventional Commit types."
+  "config.types.desc": "Allowed Conventional Commit types.",
+  "command.releaseFlow": "Commit / Push / Tag (LLM)",
+  "config.stagedOnly.desc": "Use only staged changes for commit-message generation.",
+  "config.branchExamples.desc": "Example branch names for the LLM (3 examples recommended).",
+  "config.tagRules.desc": "Tag examples or rules for the LLM; used independently from branch names.",
+  "config.showReleaseAction.desc": "Show the Commit / Push / Tag (LLM) command."
 }
