@@ -34,6 +34,10 @@ class GeneralConfigurable : Configurable {
     private val showContext = JCheckBox(
         CommitHelperBundle.message("settings.general.showContext", CommitHelperBundle.message("action.context.text")),
     )
+    private val showRelease = JCheckBox(CommitHelperBundle.message("settings.general.showRelease"))
+    private val stagedOnly = JCheckBox(CommitHelperBundle.message("settings.general.stagedOnly"))
+    private val branchExamplesArea = SettingsUi.textArea(3, 40)
+    private val tagRulesArea = SettingsUi.textArea(3, 40)
 
     private val skipCiPositionBox = JComboBox<SkipCiPosition>(SkipCiPosition.entries.toTypedArray())
     private val presetsArea = SettingsUi.textArea(4, 40)
@@ -72,6 +76,14 @@ class GeneralConfigurable : Configurable {
         column.add(SettingsUi.leftAligned(showGenerate))
         column.add(SettingsUi.leftAligned(showFormat))
         column.add(SettingsUi.leftAligned(showContext))
+        column.add(SettingsUi.leftAligned(showRelease))
+
+        column.add(SettingsUi.section(CommitHelperBundle.message("settings.general.section.release")))
+        column.add(SettingsUi.leftAligned(stagedOnly))
+        column.add(SettingsUi.hint(CommitHelperBundle.message("settings.general.branchExamplesHint")))
+        column.add(SettingsUi.scrolling(branchExamplesArea, 80))
+        column.add(SettingsUi.hint(CommitHelperBundle.message("settings.general.tagRulesHint")))
+        column.add(SettingsUi.scrolling(tagRulesArea, 80))
 
         column.add(SettingsUi.section(CommitHelperBundle.message("settings.general.section.skipCi")))
         column.add(SettingsUi.hint(CommitHelperBundle.message("settings.general.skipCiHint")))
@@ -105,6 +117,11 @@ class GeneralConfigurable : Configurable {
         state.showGenerateAction = showGenerate.isSelected
         state.showFormatAction = showFormat.isSelected
         state.showContextAction = showContext.isSelected
+        state.showReleaseAction = showRelease.isSelected
+        state.stagedOnly = stagedOnly.isSelected
+        state.branchExamples = branchExamplesArea.text.lines().map { it.trim() }
+            .filter { it.isNotEmpty() }.take(10).toMutableList()
+        state.tagRules = tagRulesArea.text.trim()
         state.skipCiPresets = presetsArea.text.lines().map { it.trim() }
             .filter { it.isNotEmpty() }.toMutableList()
         state.skipCiPosition = skipCiPositionBox.selectedItem as? SkipCiPosition ?: SkipCiPosition.END
@@ -124,6 +141,10 @@ class GeneralConfigurable : Configurable {
         showGenerate.isSelected = state.showGenerateAction
         showFormat.isSelected = state.showFormatAction
         showContext.isSelected = state.showContextAction
+        showRelease.isSelected = state.showReleaseAction
+        stagedOnly.isSelected = state.stagedOnly
+        branchExamplesArea.text = state.branchExamples.joinToString("\n")
+        tagRulesArea.text = state.tagRules
         presetsArea.text = state.skipCiPresets.joinToString("\n")
         skipCiPositionBox.selectedItem = state.skipCiPosition
         maxLinesField.text = state.maxLinesPerFile.toString()
@@ -149,5 +170,9 @@ class GeneralConfigurable : Configurable {
         maxLinesField.text,
         maxCharsField.text,
         excludesArea.text,
+        showRelease.isSelected,
+        stagedOnly.isSelected,
+        branchExamplesArea.text,
+        tagRulesArea.text,
     )
 }
