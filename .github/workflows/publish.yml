@@ -87,7 +87,7 @@ jobs:
           npm install --no-audit --no-fund
           npm test
           mkdir -p dist
-          npx --yes @vscode/vsce@latest package --out dist/commit-helper-me-tool-0.1.0.vsix
+          npx --yes @vscode/vsce@latest package --out dist/commit-helper-me-tool-0.2.3.vsix
 
       - name: Publish to VS Code Marketplace (Trusted Publishing)
         run: |
