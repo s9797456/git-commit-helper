@@ -33,7 +33,7 @@
 
 - [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=me-tool.commit-helper-me-tool)（拡張 ID `me-tool.commit-helper-me-tool`）
 - Marketplace には Trusted Publishing で申請済みです。検証完了までは
-  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.2) の VSIX をインストールしてください。
+  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.3) の VSIX をインストールしてください。
 - VS Code で **Extensions → ... → Install from VSIX...**
 
 ## 機能
@@ -66,7 +66,7 @@
 選択したすべてのファイルがちょうど 1 つのグループに含まれる必要があります。未知・欠落・重複が
 ある場合は計画を拒否します。不正な出力は 1 回再試行し、その後は決定的グループ化にフォールバックします。
 
-> 0.2.2 のスマート分割は**ファイル単位**です。1 ファイル内の hunk 分割は行いません。
+> 0.2.3 のスマート分割は**ファイル単位**です。1 ファイル内の hunk 分割は行いません。
 
 ## 安全境界
 
