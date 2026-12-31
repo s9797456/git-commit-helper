@@ -65,6 +65,7 @@ class CommitContentConfigurable : Configurable {
     private val formatArea = SettingsUi.textArea(8, 40)
     private val itemLineField = JTextField(40)
     private val previewArea = SettingsUi.textArea(12, 40, editable = false)
+    private val promptSuffixArea = SettingsUi.textArea(3, 60)
 
     private val newPromptButton = JButton(CommitHelperBundle.message("settings.content.button.new"))
     private val duplicatePromptButton = JButton(CommitHelperBundle.message("settings.content.button.duplicate"))
@@ -107,6 +108,9 @@ class CommitContentConfigurable : Configurable {
         column.add(SettingsUi.scrolling(promptArea, 200))
         column.add(SettingsUi.hint(CommitHelperBundle.message("settings.content.placeholdersHint")))
         column.add(SettingsUi.row(CommitHelperBundle.message("settings.content.defaultProfile"), defaultPromptCombo))
+        column.add(SettingsUi.section(CommitHelperBundle.message("settings.content.section.suffix")))
+        column.add(SettingsUi.hint(CommitHelperBundle.message("settings.content.promptSuffixHint")))
+        column.add(SettingsUi.scrolling(promptSuffixArea, 90))
 
         column.add(SettingsUi.section(CommitHelperBundle.message("settings.content.section.templates")))
         column.add(SettingsUi.row(CommitHelperBundle.message("settings.content.template"), templateControls()))
@@ -253,6 +257,7 @@ class CommitContentConfigurable : Configurable {
         state.commitTypes = types.map { it.copy() }.toMutableList()
         state.defaultPromptProfileId = defaultPromptId
         state.defaultTemplateId = defaultTemplateId
+        state.commitPromptSuffix = promptSuffixArea.text.trim()
 
         refreshPromptControls()
         refreshTemplateControls()
@@ -271,6 +276,7 @@ class CommitContentConfigurable : Configurable {
 
         defaultPromptId = state.defaultPromptProfileId
         defaultTemplateId = state.defaultTemplateId
+        promptSuffixArea.text = state.commitPromptSuffix
         selectedPromptId = profiles.firstOrNull { it.id == defaultPromptId }?.id
             ?: profiles.firstOrNull()?.id
         selectedTemplateId = templates.firstOrNull { it.id == defaultTemplateId }?.id
@@ -558,6 +564,7 @@ class CommitContentConfigurable : Configurable {
             types = types.map { it.copy() },
             defaultPromptId = defaultPromptId,
             defaultTemplateId = defaultTemplateId,
+            promptSuffix = promptSuffixArea.text,
         )
     }
 
@@ -567,6 +574,7 @@ class CommitContentConfigurable : Configurable {
         val types: List<CommitType>,
         val defaultPromptId: String,
         val defaultTemplateId: String,
+        val promptSuffix: String,
     )
 
     /** Two-column editable table backing the commit-type list. */
