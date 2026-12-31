@@ -18,6 +18,9 @@ object IssueKeyExtractor {
         "base64", "ascii", "unicode", "node", "jdk", "java", "vue", "es", "sha1", "sha256",
     )
 
+    /** GitHub-style numeric reference accepted by the Compose dialog, e.g. `#123`. */
+    private val HASH_REGEX = Regex("(?<![A-Za-z0-9])#\\d+")
+
     fun extract(branchName: String?, commitSubjects: List<String>): String? {
         if (branchName != null) {
             firstMatch(branchName)?.let { return it }
@@ -26,6 +29,25 @@ object IssueKeyExtractor {
             firstMatch(subject)?.let { return it }
         }
         return null
+    }
+
+    /**
+     * Prefill for the Compose dialog: a `PROJ-123` key from branch/subjects when present,
+     * otherwise a GitHub-style `#123` reference.
+     */
+    fun extractAny(branchName: String?, commitSubjects: List<String>): String? {
+        extract(branchName, commitSubjects)?.let { return it }
+        if (branchName != null) HASH_REGEX.find(branchName)?.let { return it.value }
+        for (subject in commitSubjects) {
+            HASH_REGEX.find(subject)?.let { return it.value }
+        }
+        return null
+    }
+
+    /** True when [text] is an accepted issue reference: PROJ-123 or #123. */
+    fun isValidReference(text: String): Boolean {
+        val value = text.trim()
+        return value.isNotEmpty() && (KEY_REGEX.matches(value) || HASH_REGEX.matches(value))
     }
 
     private fun firstMatch(text: String): String? {
