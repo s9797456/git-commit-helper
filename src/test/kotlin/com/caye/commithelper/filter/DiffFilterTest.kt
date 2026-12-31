@@ -62,7 +62,7 @@ class DiffFilterTest {
     }
 
     @Test
-    fun `spends the budget on the largest changes first`() {
+    fun `fair budget shares the budget across every file and truncates the large one`() {
         val small = file("src/Small.kt", added = 1, removed = 0, lines = 2)
         val large = file("src/Large.kt", added = 40, removed = 0, lines = 40)
         val medium = file("src/Medium.kt", added = 10, removed = 0, lines = 10)
@@ -74,8 +74,34 @@ class DiffFilterTest {
         )
 
         assertTrue(result.included.any { it.path == "src/Large.kt" }, "largest change must survive the budget")
-        assertTrue(result.omittedFiles.isNotEmpty(), "budget must actually bite")
+        assertTrue(result.included.any { it.path == "src/Medium.kt" }, "medium change must get its fair share")
+        assertTrue(result.included.any { it.path == "src/Small.kt" }, "small change must not be starved")
+        assertTrue(result.diffText.contains("truncated to fit the shared diff budget"), "large file is truncated, not dropped")
+        assertTrue(result.sampled, "truncation marks the payload as sampled")
         assertTrue(result.fileListText.contains("src/Small.kt"), "file list still mentions every kept file")
+    }
+
+    @Test
+    fun `fair shares water-fill unused budget into the larger file`() {
+        val shares = DiffFilter.fairShares(listOf(90, 170, 530), 450)
+        assertEquals(90, shares[0])
+        assertEquals(170, shares[1])
+        assertEquals(190, shares[2])
+        assertTrue(shares.sum() <= 450)
+    }
+
+    @Test
+    fun `fair shares split an equal budget evenly and honor zero`() {
+        assertEquals(listOf(50, 50), DiffFilter.fairShares(listOf(100, 100), 100).toList())
+        assertEquals(listOf(0, 0), DiffFilter.fairShares(listOf(100, 100), 0).toList())
+    }
+
+    @Test
+    fun `zero budget omits diff content but keeps the file list`() {
+        val result = DiffFilter.filter(listOf(file("src/A.kt")), maxLinesPerFile = 200, maxTotalChars = 0)
+        assertTrue(result.included.isEmpty())
+        assertTrue(result.omittedFiles.contains("src/A.kt"))
+        assertTrue(result.fileListText.contains("src/A.kt"))
     }
 
     @Test
