@@ -219,6 +219,7 @@ per-line length limit (for example "within 20 characters"):
         types: List<CommitType> = emptyList(),
         extraContext: String? = null,
         freeText: Boolean = false,
+        promptSuffix: String = "",
     ): String {
         val typesText = typeListText(types)
         val extra = extraContext?.trim().orEmpty()
@@ -250,6 +251,10 @@ per-line length limit (for example "within 20 characters"):
         if (!freeText && !promptTemplate.contains(DETAIL_RULES_MARKER)) {
             suffix.append("\n\n").append(DETAIL_RULES)
         }
+        val custom = promptSuffix.trim()
+        if (custom.isNotEmpty()) {
+            suffix.append("\n\nAdditional instructions from the user (must be followed):\n").append(custom)
+        }
         return if (suffix.isEmpty()) rendered else rendered.trimEnd() + suffix + "\n"
     }
 
@@ -280,6 +285,7 @@ object FormatPromptBuilder {
         types: List<CommitType>,
         currentMessage: String,
         guidance: String,
+        promptSuffix: String = "",
     ): String {
         val typesText = PromptBuilder.typeListText(types)
         val body = DefaultTemplates.FORMAT_PROMPT
@@ -302,6 +308,10 @@ object FormatPromptBuilder {
             "\n\nTeam writing rules (ignore rules that require data not available in this task):\n" + guidanceText
         }
         val rules = if (guidance.contains(PromptBuilder.DETAIL_RULES_MARKER)) "" else "\n\n" + PromptBuilder.detailRules()
-        return body + guidanceBlock + rules + "\n"
+        val custom = promptSuffix.trim()
+        val suffixBlock = if (custom.isEmpty()) "" else {
+            "\n\nAdditional instructions from the user (must be followed):\n" + custom
+        }
+        return body + guidanceBlock + rules + suffixBlock + "\n"
     }
 }
