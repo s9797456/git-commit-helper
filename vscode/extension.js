@@ -5,14 +5,16 @@ const cp = require('child_process');
 const util = require('util');
 const path = require('path');
 const core = require('./src/core');
+const commitlint = require('./src/commitlint');
 
 const execFile = util.promisify(cp.execFile);
 const SECRET_PREFIX = 'commitHelper.apiKey.';
-const PROVIDERS = ['openai-compatible', 'anthropic', 'gemini', 'local'];
+const PROVIDERS = ['openai-compatible', 'anthropic', 'gemini', 'ollama', 'lmstudio', 'local'];
 
 let context;
 let output;
 let statusBar;
+let validationBar;
 
 function activate(extensionContext) {
   context = extensionContext;
@@ -23,11 +25,16 @@ function activate(extensionContext) {
   statusBar.tooltip = 'Generate a commit message';
   statusBar.command = 'commitHelper.generate';
   statusBar.show();
+  validationBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
+  validationBar.name = 'Commit Helper: commit message validation';
+  validationBar.command = 'commitHelper.showValidationProblems';
   context.subscriptions.push(
     output,
     statusBar,
+    validationBar,
     vscode.commands.registerCommand('commitHelper.generate', () => runGenerate(false)),
     vscode.commands.registerCommand('commitHelper.generateWithContext', () => runGenerate(true)),
+    vscode.commands.registerCommand('commitHelper.compose', () => runCompose()),
     vscode.commands.registerCommand('commitHelper.format', () => formatMessage()),
     vscode.commands.registerCommand('commitHelper.releaseFlow', () => runReleaseFlow()),
     vscode.commands.registerCommand('commitHelper.setApiKey', () => setApiKey()),
@@ -35,13 +42,17 @@ function activate(extensionContext) {
     vscode.commands.registerCommand('commitHelper.openSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:me-tool.commit-helper')),
     vscode.commands.registerCommand('commitHelper.showOutput', () => output.show()),
+    vscode.commands.registerCommand('commitHelper.showValidationProblems', () => showValidationProblems()),
   );
+  setupLiveValidation();
   output.appendLine('Commit Helper activated.');
 }
 
 function deactivate() {
+  if (validationTimer) clearTimeout(validationTimer);
   if (output) output.dispose();
   if (statusBar) statusBar.dispose();
+  if (validationBar) validationBar.dispose();
 }
 
 function zh() {
@@ -78,6 +89,8 @@ function getConfig() {
     promptTemplate: config.get('promptTemplate', ''),
     commitTypes: config.get('commitTypes', core.DEFAULT_TYPES),
     temperature: config.get('temperature', 0.2),
+    promptSuffix: config.get('promptSuffix', ''),
+    blockWriteOnError: config.get('blockWriteOnError', false),
   };
 }
 
@@ -192,7 +205,7 @@ async function collectChanges(root, config) {
     ));
   }
   const diffText = config.includeDiff
-    ? core.truncateDiff(diffResult.stdout, config.maxDiffChars)
+    ? core.allocateDiffBudget(diffResult.stdout, config.maxDiffChars).text
     : '(diff content disabled)';
   return {
     changes: filtered.included,
@@ -216,14 +229,14 @@ async function resolveLanguage(root, config) {
 }
 
 async function getApiKey(provider) {
-  if (provider === 'local') return null;
+  if (!core.providerRequiresApiKey(provider)) return null;
   return context.secrets.get(SECRET_PREFIX + provider);
 }
 
 async function setApiKey() {
   const config = getConfig();
-  if (config.provider === 'local') {
-    vscode.window.showInformationMessage(t('Local only mode does not need an API key.', '本地模式不需要 API Key。'));
+  if (!core.providerRequiresApiKey(config.provider)) {
+    vscode.window.showInformationMessage(t('This provider does not need an API key.', '该提供商不需要 API Key。'));
     return;
   }
   const key = await vscode.window.showInputBox({
@@ -243,6 +256,8 @@ function providerLabel(provider) {
   if (provider === 'openai-compatible') return 'OpenAI-compatible';
   if (provider === 'anthropic') return 'Anthropic';
   if (provider === 'gemini') return 'Gemini';
+  if (provider === 'ollama') return 'Ollama';
+  if (provider === 'lmstudio') return 'LM Studio';
   return 'Local only';
 }
 
@@ -276,9 +291,11 @@ async function requestJson(url, options, timeoutMs, token) {
 async function callProvider(provider, config, apiKey, prompt, token, maxTokens) {
   const timeoutMs = Math.max(10, Number(config.timeoutSeconds) || 120) * 1000;
   const tokens = Number(maxTokens || config.maxTokens) || 4096;
-  if (provider === 'openai-compatible') {
-    const base = trimBaseUrl(config.baseUrl || 'https://api.openai.com/v1');
+  if (provider === 'openai-compatible' || provider === 'ollama' || provider === 'lmstudio') {
+    const base = trimBaseUrl(core.effectiveBaseUrl(provider, config.baseUrl) || core.DEFAULT_OPENAI_BASE_URL);
     const url = base.endsWith('/chat/completions') ? base : base + '/chat/completions';
+    const urlProblem = core.validateBaseUrl(url);
+    if (urlProblem) throw new Error(urlProblem);
     const body = {
       model: config.model,
       max_tokens: tokens,
@@ -286,12 +303,11 @@ async function callProvider(provider, config, apiKey, prompt, token, maxTokens) 
       stream: false,
       messages: [{ role: 'user', content: prompt }],
     };
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
     const text = await requestJson(url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + apiKey,
-      },
+      headers,
       body: JSON.stringify(body),
     }, timeoutMs, token);
     const data = JSON.parse(text);
@@ -304,6 +320,8 @@ async function callProvider(provider, config, apiKey, prompt, token, maxTokens) 
     const url = base.endsWith('/messages')
       ? base
       : base.endsWith('/v1') ? base + '/messages' : base + '/v1/messages';
+    const urlProblem = core.validateBaseUrl(url);
+    if (urlProblem) throw new Error(urlProblem);
     const body = {
       model: config.model,
       max_tokens: tokens,
@@ -329,6 +347,8 @@ async function callProvider(provider, config, apiKey, prompt, token, maxTokens) 
     const url = base.endsWith(':generateContent')
       ? base
       : base + '/models/' + encodeURIComponent(config.model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+    const urlProblem = core.validateBaseUrl(url);
+    if (urlProblem) throw new Error(urlProblem);
     const body = {
       contents: [{ role: 'user', parts: [{ text: prompt }] }],
       generationConfig: { maxOutputTokens: tokens, temperature: Number(config.temperature) || 0.2 },
@@ -376,16 +396,159 @@ async function confirmSend(provider, changes, diffLength) {
   return choice === t('Send', '发送');
 }
 
-async function confirmQuality(message, config) {
-  const warnings = core.qualityWarnings(message, { types: config.commitTypes });
-  if (warnings.length === 0) return true;
-  const choice = await vscode.window.showWarningMessage(
-    t('Commit message quality checks found issues.', '提交消息质量检查发现问题。'),
-    { modal: true, detail: warnings.join('\n') },
-    t('Insert anyway', '仍然写入'),
-    t('Cancel', '取消'),
-  );
-  return choice === t('Insert anyway', '仍然写入');
+/* ------------------------------------------------------------------ */
+/* Commit message validation (commitlint-compatible, static config)   */
+/* ------------------------------------------------------------------ */
+
+const reportedLintWarnings = new Set();
+
+function reportLintWarnings(warnings) {
+  for (const warning of warnings || []) {
+    if (reportedLintWarnings.has(warning)) continue;
+    reportedLintWarnings.add(warning);
+    log('commitlint: ' + warning);
+    vscode.window.showWarningMessage('Commit Helper: ' + warning);
+  }
+}
+
+function lintText(root, text, config) {
+  let loaded;
+  try {
+    loaded = commitlint.loadCommitlintConfig(root, { types: config.commitTypes });
+  } catch (error) {
+    loaded = {
+      source: null,
+      rules: commitlint.fallbackRules(config.commitTypes),
+      warnings: ['Could not read commitlint config: ' + error.message],
+      fallback: true,
+    };
+  }
+  reportLintWarnings(loaded.warnings);
+  const result = commitlint.lint(text, loaded.rules);
+  return {
+    issues: result.issues,
+    errors: result.errors,
+    warnings: result.warnings,
+    source: loaded.source,
+    fallback: loaded.fallback,
+  };
+}
+
+function formatLintIssues(issues) {
+  return (issues || []).map((issue) => (issue.level === 2 ? 'error' : 'warning') +
+    ' [' + issue.rule + '] ' + issue.message).join('\n');
+}
+
+/**
+ * Gate before writing a generated/composed message: validate, show issues and
+ * let the user auto-fix mechanical problems. Errors block the write only when
+ * commitHelper.blockWriteOnError is enabled (default: warning only).
+ */
+async function gateMessage(root, config, text) {
+  let current = text;
+  for (let round = 0; round < 4; round += 1) {
+    const result = lintText(root, current, config);
+    if (result.issues.length === 0) return current;
+    const blocking = Boolean(config.blockWriteOnError) && result.errors.length > 0;
+    const fixed = commitlint.autoFix(current);
+    const canFix = fixed !== current;
+    const actions = [];
+    if (canFix) actions.push(t('Auto-fix', '自动修复'));
+    if (!blocking) actions.push(t('Write anyway', '仍然写入'));
+    actions.push(t('Cancel', '取消'));
+    const detail = formatLintIssues(result.issues) +
+      (blocking ? '\n\n' + t('Blocked by the "Block write when errors" setting.',
+        '已被“有错误时阻止写入”设置阻止。') : '');
+    const choice = await vscode.window.showWarningMessage(
+      t('Commit message validation found ' + result.issues.length + ' issue(s).',
+        '提交消息校验发现 ' + result.issues.length + ' 个问题。'),
+      { modal: true, detail },
+      ...actions,
+    );
+    if (choice === t('Auto-fix', '自动修复')) { current = fixed; continue; }
+    if (choice === t('Write anyway', '仍然写入')) return current;
+    return null;
+  }
+  return null;
+}
+
+let validationTimer = null;
+let lastValidation = null;
+const watchedInputBoxes = new WeakSet();
+
+function setupLiveValidation() {
+  getGit().then((api) => {
+    for (const repo of api.repositories || []) trackRepository(repo);
+    if (typeof api.onDidOpenRepository === 'function') {
+      context.subscriptions.push(api.onDidOpenRepository((repo) => trackRepository(repo)));
+    }
+  }).catch((error) => log('Live commit message validation unavailable: ' + error.message));
+}
+
+function trackRepository(repo) {
+  const box = repo && repo.inputBox;
+  if (!box || typeof box.onDidChange !== 'function' || watchedInputBoxes.has(box)) return;
+  watchedInputBoxes.add(box);
+  context.subscriptions.push(box.onDidChange(() => scheduleLiveValidation(repo)));
+  if (box.value) scheduleLiveValidation(repo);
+}
+
+function scheduleLiveValidation(repo) {
+  if (validationTimer) clearTimeout(validationTimer);
+  validationTimer = setTimeout(() => {
+    validationTimer = null;
+    validateCommitBox(repo).catch((error) => log('Commit message validation failed: ' + error.message));
+  }, 250);
+}
+
+async function validateCommitBox(repo) {
+  const text = String((repo.inputBox && repo.inputBox.value) || '');
+  if (!text.trim()) {
+    lastValidation = null;
+    if (validationBar) validationBar.hide();
+    return;
+  }
+  const root = repo.rootUri ? repo.rootUri.fsPath : '';
+  const config = getConfig();
+  const result = lintText(root, text, config);
+  lastValidation = { repo, text, issues: result.issues };
+  if (!validationBar) return;
+  if (result.issues.length === 0) {
+    validationBar.text = '$(check) ' + t('Commit message OK', '提交消息通过校验');
+  } else {
+    validationBar.text = '$(warning) ' + t('Commit message: ' + result.issues.length + ' issue(s)',
+      '提交消息：' + result.issues.length + ' 个问题');
+  }
+  validationBar.tooltip = result.issues.length ? formatLintIssues(result.issues) : '';
+  validationBar.show();
+}
+
+async function showValidationProblems() {
+  if (!lastValidation) {
+    vscode.window.showInformationMessage(t('The commit message box is empty or has not been validated yet.',
+      '提交信息框为空，或尚未校验。'));
+    return;
+  }
+  const { repo, text, issues } = lastValidation;
+  if (!issues.length) {
+    vscode.window.showInformationMessage(t('The commit message passes validation.', '提交消息通过校验。'));
+    return;
+  }
+  const fixed = commitlint.autoFix(text);
+  const items = issues.map((issue) => ({
+    label: (issue.level === 2 ? '$(error) ' : '$(warning) ') + issue.message,
+    description: issue.rule,
+  }));
+  if (fixed !== text) {
+    items.push({ label: '$(wand) ' + t('Auto-fix mechanical issues', '自动修复机械性问题'), description: '__fix__' });
+  }
+  const pick = await vscode.window.showQuickPick(items, {
+    title: t('Commit Helper: commit message validation', 'Commit Helper：提交消息校验'),
+    placeHolder: t('Pick an issue...', '选择问题…'),
+  });
+  if (pick && pick.description === '__fix__' && repo.inputBox) {
+    repo.inputBox.value = fixed;
+  }
 }
 
 async function writeToInputBox(repo, text) {
@@ -407,15 +570,13 @@ async function writeToInputBox(repo, text) {
   return { previous, written: next };
 }
 
-async function afterWrite(repo, result, config, message, fallbackError) {
+async function afterWrite(repo, result, fallbackError) {
   if (!result) return;
-  const warnings = core.qualityWarnings(message, { types: config.commitTypes });
-  const detail = warnings.length ? '\n\n' + warnings.join('\n') : '';
   const buttons = [t('Undo', '撤销'), t('Show Log', '查看日志')];
   const notice = fallbackError
     ? t('LLM failed; inserted the local grouping instead: ' + fallbackError.message,
       '模型调用失败，已改用本地分组：' + fallbackError.message)
-    : t('Commit message inserted.' + detail, '提交信息已写入。' + detail);
+    : t('Commit message inserted.', '提交信息已写入。');
   const action = fallbackError
     ? await vscode.window.showWarningMessage(notice, t('Retry', '重试'), ...buttons)
     : await vscode.window.showInformationMessage(notice, ...buttons);
@@ -468,8 +629,9 @@ async function runGenerate(withContext) {
       const language = await resolveLanguage(root, config);
       const languageLabel = core.languageName(language);
       let apiKey = null;
+      let canUseModel = provider !== 'local';
 
-      if (provider !== 'local') {
+      if (provider !== 'local' && core.providerRequiresApiKey(provider)) {
         apiKey = await getApiKey(provider);
         if (!apiKey) {
           const choice = await vscode.window.showWarningMessage(
@@ -482,17 +644,17 @@ async function runGenerate(withContext) {
             return { canceled: true };
           }
           if (choice !== t('Use Local Only', '仅本地生成')) return { canceled: true };
-          apiKey = null;
+          canUseModel = false;
         }
-        if (apiKey && config.confirmBeforeSending) {
-          const ok = await confirmSend(provider, collected.changes, collected.diffText.length);
-          if (!ok) return { canceled: true };
-        }
+      }
+      if (canUseModel && config.confirmBeforeSending) {
+        const ok = await confirmSend(provider, collected.changes, collected.diffText.length);
+        if (!ok) return { canceled: true };
       }
 
       let modelMessage = null;
       let fallbackError = null;
-      if (provider !== 'local' && apiKey) {
+      if (canUseModel) {
         progress.report({ message: t('Asking ' + providerLabel(provider) + '...', '正在请求 ' + providerLabel(provider) + '...') });
         const prompt = core.buildPrompt({
           promptTemplate: config.promptTemplate,
@@ -502,6 +664,7 @@ async function runGenerate(withContext) {
           fileListText: collected.fileListText,
           types: config.commitTypes,
           extraContext: extraContext,
+          promptSuffix: config.promptSuffix,
         });
         try {
           modelMessage = await completeWithRetry(provider, config, apiKey, prompt, token);
@@ -519,9 +682,10 @@ async function runGenerate(withContext) {
         itemLine: config.itemLine,
       });
       if (!rendered.trim()) throw new Error(t('Generated message is empty.', '生成结果为空。'));
-      if (!(await confirmQuality(message, config))) return { canceled: true };
+      const gated = await gateMessage(root, config, rendered);
+      if (gated === null) return { canceled: true };
       return {
-        rendered,
+        rendered: gated,
         message,
         changes: collected.changes,
         diffLength: collected.diffText.length,
@@ -535,7 +699,7 @@ async function runGenerate(withContext) {
     log('Generated ' + result.changes.length + ' files, ' + result.diffLength +
       ' chars, provider=' + provider + ', model=' + config.model +
       ', fallback=' + Boolean(result.fallbackError));
-    await afterWrite(repo, writeResult, config, result.message, result.fallbackError);
+    await afterWrite(repo, writeResult, result.fallbackError);
   } catch (error) {
     const message = error && error.message ? error.message : String(error);
     if (/Canceled by user|aborted/i.test(message) || (error && error.name === 'AbortError')) {
@@ -573,8 +737,9 @@ async function formatMessage() {
     vscode.window.showWarningMessage(t('Formatting needs an LLM provider.', '格式化需要 LLM 提供商。'));
     return;
   }
-  const apiKey = await getApiKey(config.provider);
-  if (!apiKey) {
+  const needsKey = core.providerRequiresApiKey(config.provider);
+  const apiKey = needsKey ? await getApiKey(config.provider) : null;
+  if (needsKey && !apiKey) {
     const choice = await vscode.window.showWarningMessage(
       t('No API key for ' + providerLabel(config.provider) + '.', providerLabel(config.provider) + ' 还没有 API Key。'),
       t('Set API Key', '设置 API Key'),
@@ -601,6 +766,7 @@ async function formatMessage() {
         language: core.languageName(language),
         formatTemplate: config.formatTemplate,
         types: config.commitTypes,
+        promptSuffix: config.promptSuffix,
       });
       const message = await completeWithRetry(config.provider, config, apiKey, prompt, token, false);
       return {
@@ -611,9 +777,11 @@ async function formatMessage() {
         }),
       };
     });
-    const writeResult = await writeToInputBox(repo, rendered.rendered);
+    const gated = await gateMessage(generation.root, config, rendered.rendered);
+    if (gated === null) return;
+    const writeResult = await writeToInputBox(repo, gated);
     if (!writeResult) return;
-    await afterWrite(repo, writeResult, config, rendered.message, null);
+    await afterWrite(repo, writeResult, null);
   } catch (error) {
     const message = error && error.message ? error.message : String(error);
     if (/Canceled by user|aborted/i.test(message)) {
@@ -696,8 +864,9 @@ async function runReleaseFlow() {
     vscode.window.showErrorMessage(error.message);
     return;
   }
-  const apiKey = await getApiKey(config.provider);
-  if (!apiKey) {
+  const needsKey = core.providerRequiresApiKey(config.provider);
+  const apiKey = needsKey ? await getApiKey(config.provider) : null;
+  if (needsKey && !apiKey) {
     vscode.window.showWarningMessage(t('Set an API key first.', '请先设置 API Key。'));
     return;
   }
@@ -840,14 +1009,215 @@ async function runReleaseFlow() {
   }
 }
 
+function modelListRequest(provider, config, apiKey) {
+  if (provider === 'openai-compatible' || provider === 'ollama' || provider === 'lmstudio') {
+    const fallbackBase = provider === 'ollama' ? core.LOCAL_PROVIDER_URLS.ollama
+      : provider === 'lmstudio' ? core.LOCAL_PROVIDER_URLS.lmstudio : core.DEFAULT_OPENAI_BASE_URL;
+    const base = trimBaseUrl(core.effectiveBaseUrl(provider, config.baseUrl) || fallbackBase);
+    const url = base.endsWith('/models') ? base : base + '/models';
+    const headers = {};
+    if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+    return { url, options: { method: 'GET', headers } };
+  }
+  if (provider === 'anthropic') {
+    const base = trimBaseUrl(config.baseUrl || 'https://api.anthropic.com');
+    const url = base.endsWith('/v1') ? base + '/models' : base + '/v1/models';
+    return {
+      url,
+      options: { method: 'GET', headers: { 'x-api-key': apiKey || '', 'anthropic-version': '2023-06-01' } },
+    };
+  }
+  if (provider === 'gemini') {
+    const base = trimBaseUrl(config.baseUrl || 'https://generativelanguage.googleapis.com/v1beta');
+    return { url: base + '/models?key=' + encodeURIComponent(apiKey || ''), options: { method: 'GET' } };
+  }
+  return null;
+}
+
+async function discoverModels(provider, config, apiKey, token) {
+  const request = modelListRequest(provider, config, apiKey);
+  if (!request) return [];
+  const urlProblem = core.validateBaseUrl(request.url);
+  if (urlProblem) throw new Error(urlProblem);
+  const timeoutMs = Math.max(10, Number(config.timeoutSeconds) || 120) * 1000;
+  const text = await requestJson(request.url, request.options, timeoutMs, token);
+  return core.parseModelList(text);
+}
+
+async function recentSubjects(root, count) {
+  try {
+    const result = await git(root, ['log', '-' + String(count), '--pretty=format:%s']);
+    return String(result.stdout || '').split('\n').map((line) => line.trim()).filter(Boolean);
+  } catch (_) {
+    return [];
+  }
+}
+
+async function pickScope(enumValues, candidates, requireScope) {
+  const NO_SCOPE = '$(circle-slash) ' + t('(no scope)', '（无 scope）');
+  const CUSTOM = '$(edit) ' + t('Custom scope...', '自定义 scope...');
+  if (enumValues && enumValues.length) {
+    const items = enumValues.map((value) => ({ label: value }));
+    if (!requireScope) items.push({ label: NO_SCOPE });
+    const picked = await vscode.window.showQuickPick(items, {
+      title: t('Compose commit message: scope', 'Compose 提交消息：scope'),
+      placeHolder: t('scope-enum from the commitlint config', '来自 commitlint 配置的 scope-enum'),
+    });
+    if (!picked) return undefined;
+    return picked.label === NO_SCOPE ? '' : picked.label;
+  }
+  const items = [];
+  if (!requireScope) items.push({ label: NO_SCOPE });
+  for (const value of candidates) items.push({ label: value });
+  items.push({ label: CUSTOM });
+  const picked = await vscode.window.showQuickPick(items, {
+    title: t('Compose commit message: scope', 'Compose 提交消息：scope'),
+    placeHolder: t('Pick a scope or enter a custom one (optional).', '选择一个 scope，或自定义输入（可选）。'),
+  });
+  if (!picked) return undefined;
+  if (picked.label === NO_SCOPE) return '';
+  if (picked.label !== CUSTOM) return picked.label;
+  const custom = await vscode.window.showInputBox({
+    title: t('Compose commit message: custom scope', 'Compose 提交消息：自定义 scope'),
+    prompt: t('Free text scope.', '自由输入 scope。'),
+    ignoreFocusOut: true,
+    validateInput: (value) => (String(value || '').trim() ? null : t('Scope is empty.', 'scope 为空。')),
+  });
+  return custom === undefined ? undefined : custom.trim();
+}
+
+async function runCompose() {
+  let generation;
+  try {
+    generation = await getRepository();
+  } catch (error) {
+    vscode.window.showErrorMessage(error.message);
+    return;
+  }
+  const { repo, root } = generation;
+  const config = getConfig();
+
+  let changes = [];
+  try {
+    changes = (await collectChanges(root, config)).changes;
+  } catch (error) {
+    log('Compose: no changes available (' + error.message + ')');
+  }
+  const subjects = await recentSubjects(root, 100);
+  const loaded = commitlint.loadCommitlintConfig(root, { types: config.commitTypes });
+  reportLintWarnings(loaded.warnings);
+
+  const typeEnum = commitlint.allowedEnum(loaded.rules, 'type-enum');
+  const typeChoices = typeEnum && typeEnum.length ? typeEnum : config.commitTypes;
+  if (!typeChoices || !typeChoices.length) {
+    vscode.window.showWarningMessage(t('No commit types are configured.', '没有配置提交类型。'));
+    return;
+  }
+  const typePick = await vscode.window.showQuickPick(typeChoices.map((value) => ({ label: value })), {
+    title: t('Compose commit message: type', 'Compose 提交消息：type'),
+    placeHolder: t('Choose the commit type', '选择提交类型'),
+  });
+  if (!typePick) return;
+  const type = typePick.label;
+
+  const scopeEnum = commitlint.allowedEnum(loaded.rules, 'scope-enum');
+  const scopeRule = loaded.rules['scope-empty'];
+  const requireScope = Boolean(scopeRule && Number(scopeRule[0]) !== 0 && String(scopeRule[1]) === 'never');
+  const scope = await pickScope(scopeEnum, core.scopeCandidates(changes, subjects), requireScope);
+  if (scope === undefined) return;
+
+  const subject = await vscode.window.showInputBox({
+    title: t('Compose commit message: subject', 'Compose 提交消息：subject'),
+    prompt: t('Short summary. No trailing period.', '简短描述，结尾不要加句号。'),
+    ignoreFocusOut: true,
+    validateInput: (value) => {
+      const trimmed = String(value || '').trim();
+      if (!trimmed) return t('Subject is required.', '主题必填。');
+      const header = type + (scope ? '(' + scope + ')' : '') + ': ' + trimmed;
+      const partial = commitlint.lint(header, loaded.rules).issues
+        .filter((issue) => !/^(body|footer)-/.test(issue.rule));
+      if (!partial.length) return null;
+      const message = formatLintIssues(partial);
+      const severity = vscode.InputBoxValidationSeverity;
+      return severity ? { message, severity: severity.Warning } : message;
+    },
+  });
+  if (subject === undefined) return;
+
+  const bodyInput = await vscode.window.showInputBox({
+    title: t('Compose commit message: body (optional)', 'Compose 提交消息：body（可选）'),
+    prompt: t('Optional body. Use \\n for line breaks.', '可选的 body，使用 \\n 表示换行。'),
+    ignoreFocusOut: true,
+  });
+  if (bodyInput === undefined) return;
+  const body = bodyInput.trim() ? bodyInput.replace(/\\n/g, '\n').trim() : '';
+
+  const breakingPick = await vscode.window.showQuickPick([
+    { label: t('No', '否'), description: t('Not a breaking change', '非破坏性变更') },
+    { label: t('Yes', '是'), description: t('Add ! and a BREAKING CHANGE footer', '在标题加 ! 并添加 BREAKING CHANGE footer') },
+  ], { title: t('Compose commit message: breaking change', 'Compose 提交消息：破坏性变更') });
+  if (!breakingPick) return;
+  const breaking = breakingPick.label === t('Yes', '是');
+  let breakingDescription = '';
+  if (breaking) {
+    const description = await vscode.window.showInputBox({
+      title: t('Compose commit message: breaking change description', 'Compose 提交消息：破坏性变更说明'),
+      prompt: t('Describe the breaking change.', '描述破坏性变更。'),
+      ignoreFocusOut: true,
+    });
+    if (description === undefined) return;
+    breakingDescription = description.trim();
+    if (!breakingDescription) {
+      vscode.window.showWarningMessage(t(
+        'The breaking change description is empty; add one for the BREAKING CHANGE footer.',
+        '破坏性变更说明为空，请为 BREAKING CHANGE footer 补充说明。'));
+    }
+  }
+
+  const branchName = repo.state && repo.state.HEAD ? repo.state.HEAD.name || '' : '';
+  const issuePrefill = core.extractIssueKey(branchName, subjects) || '';
+  const issueInput = await vscode.window.showInputBox({
+    title: t('Compose commit message: issue (optional)', 'Compose 提交消息：issue（可选）'),
+    prompt: t('PROJ-123 or #123. Leave empty to skip.', 'PROJ-123 或 #123，留空跳过。'),
+    value: issuePrefill,
+    ignoreFocusOut: true,
+    validateInput: (value) => {
+      const trimmed = String(value || '').trim();
+      if (!trimmed) return null;
+      return core.isIssueReference(trimmed) ? null : t('Use PROJ-123 or #123.', '请使用 PROJ-123 或 #123 格式。');
+    },
+  });
+  if (issueInput === undefined) return;
+  const issue = issueInput.trim() ? core.normalizeIssueReference(issueInput) : '';
+
+  const composed = core.composeCommitMessage({
+    type, scope, subject: subject.trim(), body, breaking, breakingDescription, issue,
+  });
+  const gated = await gateMessage(root, config, composed);
+  if (gated === null) return;
+
+  const confirm = await vscode.window.showWarningMessage(
+    t('Write this commit message to the SCM input box?', '要把这条提交消息写入 SCM 提交框吗？'),
+    { modal: true, detail: gated },
+    t('Write', '写入'),
+  );
+  if (confirm !== t('Write', '写入')) return;
+
+  const writeResult = await writeToInputBox(repo, gated);
+  if (!writeResult) return;
+  log('Composed a commit message (' + gated.length + ' chars) from ' + changes.length + ' changed file(s).');
+  await afterWrite(repo, writeResult, null);
+}
+
 async function testConnection() {
   const config = getConfig();
   if (config.provider === 'local') {
     vscode.window.showInformationMessage(t('Local only mode is ready.', '本地模式可用。'));
     return;
   }
-  const apiKey = await getApiKey(config.provider);
-  if (!apiKey) {
+  const needsKey = core.providerRequiresApiKey(config.provider);
+  const apiKey = needsKey ? await getApiKey(config.provider) : null;
+  if (needsKey && !apiKey) {
     const choice = await vscode.window.showWarningMessage(
       t('Set an API key first.', '请先设置 API Key。'), t('Set API Key', '设置 API Key'));
     if (choice === t('Set API Key', '设置 API Key')) await setApiKey();
@@ -860,6 +1230,30 @@ async function testConnection() {
       cancellable: false,
     }, async () => {
       const started = Date.now();
+      let models = [];
+      try {
+        models = await discoverModels(config.provider, config, apiKey, undefined);
+      } catch (error) {
+        log('Model discovery via /models failed: ' + error.message);
+      }
+      if (models.length) {
+        log('Connection OK: /models returned ' + models.length + ' model(s).');
+        const choice = await vscode.window.showInformationMessage(t(
+          'Connection OK (' + (Date.now() - started) + ' ms). ' + models.length + ' model(s) found via /models.',
+          '连接成功（' + (Date.now() - started) + ' ms）。/models 返回了 ' + models.length + ' 个模型。'),
+          t('Choose model', '选择模型'));
+        if (choice === t('Choose model', '选择模型')) {
+          const picked = await vscode.window.showQuickPick(models, {
+            title: t('Commit Helper: choose a model', 'Commit Helper：选择模型'),
+            placeHolder: t('The model setting stays editable.', '模型仍可在设置中手动修改。'),
+          });
+          if (picked) {
+            await vscode.workspace.getConfiguration('commitHelper').update('model', picked, true);
+            vscode.window.showInformationMessage(t('Model set to ' + picked + '.', '模型已设为 ' + picked + '。'));
+          }
+        }
+        return;
+      }
       const text = await callProvider(config.provider, config, apiKey,
         'Reply with the single word OK.', undefined, 16);
       if (!text || !text.trim()) throw new Error(t('Empty response.', '响应为空。'));
@@ -872,4 +1266,4 @@ async function testConnection() {
   }
 }
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, __test: { gateMessage, lintText } };
