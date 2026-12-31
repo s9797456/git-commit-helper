@@ -40,6 +40,25 @@ class PluginWiringTest : BasePlatformTestCase() {
         )
     }
 
+    fun testComposeActionIsRegisteredAndInTheCommitToolbar() {
+        val manager = ActionManager.getInstance()
+        assertNotNull("Compose action must be registered", manager.getAction(COMPOSE_ID))
+        val group = manager.getAction("Vcs.MessageActionGroup") as? ActionGroup
+        assertNotNull(group)
+        val childIds = group!!.getChildren(null).mapNotNull { manager.getId(it) }
+        assertTrue(
+            "Compose action should be in the commit message group, found: $childIds",
+            childIds.contains(COMPOSE_ID),
+        )
+    }
+
+    fun testCommitlintFixActionIsRegistered() {
+        assertNotNull(
+            "the mechanical commitlint fix action must be registered",
+            ActionManager.getInstance().getAction(FIX_LINT_ID),
+        )
+    }
+
     fun testChangelogActionIsReachableFromTheMainMenu() {
         val manager = ActionManager.getInstance()
         val mainMenu = manager.getAction("MainMenu")
@@ -73,5 +92,7 @@ class PluginWiringTest : BasePlatformTestCase() {
         const val CONTEXT_ID = "com.caye.commithelper.GenerateWithContext"
         const val FORMAT_ID = "com.caye.commithelper.FormatCommitMessage"
         const val CHANGELOG_ID = "com.caye.commithelper.GenerateChangelog"
+        const val COMPOSE_ID = "com.caye.commithelper.ComposeCommitMessage"
+        const val FIX_LINT_ID = "com.caye.commithelper.FixCommitMessageLint"
     }
 }
