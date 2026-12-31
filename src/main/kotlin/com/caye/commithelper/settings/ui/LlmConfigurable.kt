@@ -3,6 +3,7 @@ package com.caye.commithelper.settings.ui
 import com.caye.commithelper.i18n.CommitHelperBundle
 import com.caye.commithelper.i18n.localizedName
 import com.caye.commithelper.llm.LlmClient
+import com.caye.commithelper.llm.LlmException
 import com.caye.commithelper.llm.LlmProtocols
 import com.caye.commithelper.settings.ApiKeyStore
 import com.caye.commithelper.settings.CommitHelperSettings
@@ -154,7 +155,7 @@ class LlmConfigurable : Configurable {
         val protocol = LlmProtocols.of(kind) ?: return
         captureFields(displayedProvider)
         val values = providerValues[kind] ?: readFromSettings(kind)
-        if (values.apiKey.isBlank()) {
+        if (kind.requiresApiKey && values.apiKey.isBlank()) {
             testResult.text = CommitHelperBundle.message("settings.llm.test.noApiKey")
             return
         }
@@ -173,14 +174,49 @@ class LlmConfigurable : Configurable {
             true,
         ) {
             override fun run(indicator: ProgressIndicator) {
+                var suggestedModel: String? = null
                 val text = try {
-                    val reply = LlmClient(protocol, config, apiKey)
-                        .complete("Reply with the single word: ok", maxTokens = 16, temperature = 0.0)
-                    CommitHelperBundle.message("settings.llm.test.ok", reply.trim().take(60))
+                    val client = LlmClient(protocol, config, apiKey)
+                    if (kind.isLocalServer) {
+                        try {
+                            // Ollama and LM Studio expose an OpenAI-compatible GET /models.
+                            val models = client.listModels(indicator)
+                            if (models.isNotEmpty()) suggestedModel = models.first()
+                            if (models.isEmpty()) {
+                                CommitHelperBundle.message("settings.llm.test.modelsEmpty")
+                            } else {
+                                CommitHelperBundle.message(
+                                    "settings.llm.test.models",
+                                    models.size,
+                                    models.take(10).joinToString(", "),
+                                )
+                            }
+                        } catch (_: LlmException) {
+                            // Some servers have no /models endpoint: fall back to a tiny completion.
+                            val reply = client.complete(
+                                "Reply with the single word: ok",
+                                maxTokens = 16,
+                                temperature = 0.0,
+                                indicator = indicator,
+                            )
+                            CommitHelperBundle.message("settings.llm.test.ok", reply.trim().take(60))
+                        }
+                    } else {
+                        val reply = client
+                            .complete("Reply with the single word: ok", maxTokens = 16, temperature = 0.0)
+                        CommitHelperBundle.message("settings.llm.test.ok", reply.trim().take(60))
+                    }
                 } catch (e: Exception) {
                     CommitHelperBundle.message("settings.llm.test.failed", e.message ?: e.javaClass.simpleName)
                 }
-                ApplicationManager.getApplication().invokeLater { testResult.text = text }
+                val discovered = suggestedModel
+                ApplicationManager.getApplication().invokeLater {
+                    if (discovered != null && providerBox.selectedItem == kind && modelField.text.isBlank()) {
+                        modelField.text = discovered
+                        providerValues[kind] = values.copy(model = discovered)
+                    }
+                    testResult.text = text
+                }
             }
         }.queue()
     }
@@ -209,9 +245,9 @@ class LlmConfigurable : Configurable {
     override fun reset() {
         val state = settings.state
         providerValues.clear()
-        providerValues[ProviderKind.OPENAI_COMPATIBLE] = readFromSettings(ProviderKind.OPENAI_COMPATIBLE)
-        providerValues[ProviderKind.ANTHROPIC] = readFromSettings(ProviderKind.ANTHROPIC)
-        providerValues[ProviderKind.GEMINI] = readFromSettings(ProviderKind.GEMINI)
+        for (kind in ProviderKind.entries) {
+            if (kind != ProviderKind.LOCAL_ONLY) providerValues[kind] = readFromSettings(kind)
+        }
         updating = true
         providerBox.selectedItem = state.provider
         updating = false
