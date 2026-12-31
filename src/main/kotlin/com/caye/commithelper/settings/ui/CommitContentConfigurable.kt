@@ -14,12 +14,14 @@ import com.caye.commithelper.template.MessageRenderer
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
+import com.intellij.ui.ColorUtil
 import com.intellij.ui.JBSplitter
 import com.intellij.ui.ToolbarDecorator
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.table.JBTable
 import com.intellij.util.ui.EditableModel
 import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Dimension
@@ -27,6 +29,7 @@ import java.awt.FlowLayout
 import javax.swing.JButton
 import javax.swing.JComboBox
 import javax.swing.JComponent
+import javax.swing.JEditorPane
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JTextField
@@ -116,6 +119,7 @@ class CommitContentConfigurable : Configurable {
         column.add(SettingsUi.row(CommitHelperBundle.message("settings.content.template"), templateControls()))
         column.add(templateEditor())
         column.add(SettingsUi.row(CommitHelperBundle.message("settings.content.defaultTemplate"), defaultTemplateCombo))
+        column.add(templateExample())
 
         column.add(SettingsUi.section(CommitHelperBundle.message("settings.content.section.types")))
         column.add(SettingsUi.hint(CommitHelperBundle.message("settings.content.typesHint")))
@@ -146,10 +150,15 @@ class CommitContentConfigurable : Configurable {
     )
 
     private fun templateEditor(): JComponent {
+        val templateDetails = JPanel(BorderLayout(0, JBUI.scale(4))).apply {
+            add(SettingsUi.hint(CommitHelperBundle.message("settings.content.formatTemplateHint")), BorderLayout.NORTH)
+            add(SettingsUi.row(CommitHelperBundle.message("settings.content.itemLine"), itemLineField), BorderLayout.CENTER)
+            add(SettingsUi.hint(CommitHelperBundle.message("settings.content.itemLineHint")), BorderLayout.SOUTH)
+        }
         val editor = JPanel(BorderLayout(0, JBUI.scale(4))).apply {
             add(JBLabel(CommitHelperBundle.message("settings.content.formatTemplate")), BorderLayout.NORTH)
             add(SettingsUi.scrolling(formatArea, 170, 400), BorderLayout.CENTER)
-            add(SettingsUi.row(CommitHelperBundle.message("settings.content.itemLine"), itemLineField), BorderLayout.SOUTH)
+            add(templateDetails, BorderLayout.SOUTH)
         }
         val preview = JPanel(BorderLayout(0, JBUI.scale(4))).apply {
             add(JBLabel(CommitHelperBundle.message("settings.content.preview")), BorderLayout.NORTH)
@@ -165,6 +174,37 @@ class CommitContentConfigurable : Configurable {
         splitter = split
         return split
     }
+
+    /** Example-driven help: shows a real render, then explains every placeholder against that example. */
+    private fun templateExample(): JComponent {
+        val pane = JEditorPane("text/html", templateExampleHtml()).apply {
+            isEditable = false
+            isOpaque = false
+            border = null
+            putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, true)
+            font = UIUtil.getLabelFont()
+            caretPosition = 0
+        }
+        return SettingsUi.scrolling(pane, 340, 760)
+    }
+
+    private fun templateExampleHtml(): String {
+        val foreground = ColorUtil.toHex(UIUtil.getLabelForeground())
+        val body = CommitHelperBundle.message("settings.content.templateExample")
+            .replace("%FORMAT%", htmlEscape(DefaultTemplates.FORMAT))
+            .replace("%ITEM_LINE%", htmlEscape(DefaultTemplates.ITEM_LINE))
+            .replace("%SAMPLE%", htmlEscape(GuideCopyValues.sampleMessage))
+            .replace("%SUBJECT%", htmlEscape(GuideCopyValues.sampleMessage.lineSequence().first()))
+        return "<html><head><style>" +
+            "body{font-family:sans-serif;color:#" + foreground + ";margin:0 4px}" +
+            "pre{font-family:monospace;background:rgba(127,127,127,0.12);padding:6px;white-space:pre-wrap}" +
+            "</style></head><body>" + body + "</body></html>"
+    }
+
+    private fun htmlEscape(text: String): String = text
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
 
     private fun typeTablePanel(): JComponent {
         val table = JBTable(typeTableModel)
