@@ -29,6 +29,7 @@
                 displayName="Commit Helper"
                 instance="com.caye.commithelper.settings.CommitHelperConfigurable"/>
         <notificationGroup id="Commit Helper" displayType="BALLOON" isLogByDefault="true"/>
+        <editorFactoryListener implementation="com.caye.commithelper.commitlint.CommitMessageLintEditorListener"/>
     </extensions>
 
     <actions>
@@ -54,6 +55,19 @@
                 description="Reformat the existing commit message with the selected template (LLM)">
             <add-to-group group-id="Vcs.MessageActionGroup" anchor="after"
                           relative-to-action="com.caye.commithelper.GenerateWithContext"/>
+        </action>
+        <action id="com.caye.commithelper.ComposeCommitMessage"
+                class="com.caye.commithelper.action.ComposeCommitMessageAction"
+                text="Compose Commit Message"
+                description="Compose type, scope, subject, body, breaking change and issue step by step">
+            <add-to-group group-id="Vcs.MessageActionGroup" anchor="after"
+                          relative-to-action="com.caye.commithelper.FormatCommitMessage"/>
+        </action>
+        <action id="com.caye.commithelper.FixCommitMessageLint"
+                class="com.caye.commithelper.action.FixCommitMessageLintAction"
+                text="Fix Commit Message Lint Issues"
+                description="Apply mechanical commitlint fixes (trim whitespace, remove trailing subject period)">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
         </action>
         <action id="com.caye.commithelper.SuggestCommitSplit" class="com.caye.commithelper.action.SuggestCommitSplitAction" icon="AllIcons.Actions.SplitVertically" text="Suggest Commit Split" description="Suggest atomic commit groups; commit one group with an editable message and optionally push">
       <add-to-group group-id="Vcs.MessageActionGroup" anchor="after" relative-to-action="com.caye.commithelper.FormatCommitMessage" />
