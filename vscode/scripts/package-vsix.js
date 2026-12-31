@@ -23,6 +23,7 @@ const files = [
   'CHANGELOG.md',
   'LICENSE',
   'src/core.js',
+  'src/commitlint.js',
 ];
 for (const file of files) {
   const from = path.join(root, file);
