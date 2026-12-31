@@ -14,7 +14,17 @@ enum class ProviderKind(val displayName: String, val defaultBaseUrl: String, val
     OPENAI_COMPATIBLE("OpenAI-compatible", "https://api.openai.com/v1", "gpt-4o-mini"),
     ANTHROPIC("Anthropic", "https://api.anthropic.com", "claude-3-5-haiku-latest"),
     GEMINI("Gemini", "https://generativelanguage.googleapis.com", "gemini-2.0-flash"),
-    LOCAL_ONLY("Local only (no LLM)", "", ""),
+    OLLAMA("Ollama", "http://127.0.0.1:11434/v1", ""),
+    LM_STUDIO("LM Studio", "http://127.0.0.1:1234/v1", ""),
+    LOCAL_ONLY("Local only (no LLM)", "", "");
+
+    /** Cloud providers need an API key; the loopback presets do not. */
+    val requiresApiKey: Boolean
+        get() = this == OPENAI_COMPATIBLE || this == ANTHROPIC || this == GEMINI
+
+    /** Ollama and LM Studio: loopback HTTP, no key, /models discovery. */
+    val isLocalServer: Boolean
+        get() = this == OLLAMA || this == LM_STUDIO
 }
 
 enum class LanguageOption(val displayName: String) {
@@ -59,6 +69,12 @@ class CommitHelperSettings : PersistentStateComponent<CommitHelperSettings.State
         var gemini: ProviderConfig = ProviderConfig()
             .also { it.baseUrl = ProviderKind.GEMINI.defaultBaseUrl; it.model = ProviderKind.GEMINI.defaultModel }
 
+        var ollama: ProviderConfig = ProviderConfig()
+            .also { it.baseUrl = ProviderKind.OLLAMA.defaultBaseUrl; it.model = ProviderKind.OLLAMA.defaultModel }
+
+        var lmStudio: ProviderConfig = ProviderConfig()
+            .also { it.baseUrl = ProviderKind.LM_STUDIO.defaultBaseUrl; it.model = ProviderKind.LM_STUDIO.defaultModel }
+
         // --- legacy (pre-0.2.0) single templates, read once during migration ---
         var formatTemplate: String = DefaultTemplates.FORMAT
         var itemLineTemplate: String = DefaultTemplates.ITEM_LINE
@@ -77,6 +93,14 @@ class CommitHelperSettings : PersistentStateComponent<CommitHelperSettings.State
         var showFormatAction: Boolean = false
         var showContextAction: Boolean = true
         var showReleaseAction: Boolean = true
+        var showComposeAction: Boolean = true
+
+        // --- 0.3.1 validation gate and prompt suffix ---
+        /** When true, a commitlint error blocks writing a generated/composed message. */
+        var blockOnValidationErrors: Boolean = false
+
+        /** Extra instructions appended to the commit message prompt (organize + format). */
+        var commitPromptSuffix: String = ""
 
         // --- 0.2.3 LLM release flow ---
         var stagedOnly: Boolean = false
@@ -124,6 +148,8 @@ class CommitHelperSettings : PersistentStateComponent<CommitHelperSettings.State
         ProviderKind.OPENAI_COMPATIBLE -> state.openAi
         ProviderKind.ANTHROPIC -> state.anthropic
         ProviderKind.GEMINI -> state.gemini
+        ProviderKind.OLLAMA -> state.ollama
+        ProviderKind.LM_STUDIO -> state.lmStudio
         ProviderKind.LOCAL_ONLY -> ProviderConfig()
     }
 
