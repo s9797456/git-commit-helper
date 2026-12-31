@@ -131,3 +131,97 @@ test('release helpers validate Git ref names', () => {
   assert.equal(core.validReleaseRef('feat 00.02.01', true), false);
   assert.equal(core.validReleaseRef('bad..tag', false), false);
 });
+
+test('buildPrompt appends the custom prompt suffix only when configured', () => {
+  const prompt = core.buildPrompt({ promptTemplate: 'T', promptSuffix: 'Use short subjects.' });
+  assert.match(prompt, /Additional instructions/);
+  assert.ok(prompt.trimEnd().endsWith('Use short subjects.'));
+  assert.doesNotMatch(core.buildPrompt({ promptTemplate: 'T', promptSuffix: '   ' }), /Additional instructions/);
+});
+
+function diffBlock(filePath, bodySize) {
+  const body = '+' + 'x'.repeat(bodySize);
+  return 'diff --git a/' + filePath + ' b/' + filePath + '\n' +
+    '--- a/' + filePath + '\n+++ b/' + filePath + '\n@@ -0,0 +1 @@\n' + body + '\n';
+}
+
+test('allocateDiffBudget keeps a fair share for every file and stays within budget', () => {
+  const diff = diffBlock('big1.js', 5000) + diffBlock('big2.js', 5000) + diffBlock('big3.js', 5000);
+  const result = core.allocateDiffBudget(diff, 3000);
+  assert.equal(result.sampled, true);
+  assert.ok(result.text.length <= 3000);
+  for (const name of ['big1.js', 'big2.js', 'big3.js']) assert.ok(result.text.includes(name));
+  assert.equal(result.truncatedFiles.length, 3);
+  assert.ok(result.text.startsWith('NOTE:'));
+});
+
+test('allocateDiffBudget keeps small files whole and gives leftovers to large files', () => {
+  const small = diffBlock('small.js', 100);
+  const diff = small + diffBlock('big.js', 3000);
+  const result = core.allocateDiffBudget(diff, 1000);
+  assert.ok(result.text.includes(small.trimEnd()));
+  assert.equal(result.truncatedFiles.includes('small.js'), false);
+  assert.ok(result.text.length <= 1000);
+  assert.equal(core.allocateDiffBudget('short', 1000).sampled, false);
+});
+
+test('validateBaseUrl allows HTTPS or loopback HTTP only', () => {
+  assert.equal(core.validateBaseUrl('https://api.example.com/v1'), null);
+  assert.equal(core.validateBaseUrl('http://127.0.0.1:11434/v1'), null);
+  assert.equal(core.validateBaseUrl('http://localhost:1234/v1'), null);
+  assert.equal(core.validateBaseUrl('http://[::1]:1234/v1'), null);
+  assert.match(core.validateBaseUrl('http://example.com/v1'), /HTTPS/);
+  assert.ok(core.validateBaseUrl('not a url'));
+});
+
+test('local provider presets default to loopback and need no API key', () => {
+  assert.equal(core.effectiveBaseUrl('ollama', 'https://api.openai.com/v1'), 'http://127.0.0.1:11434/v1');
+  assert.equal(core.effectiveBaseUrl('lmstudio', ''), 'http://127.0.0.1:1234/v1');
+  assert.equal(core.effectiveBaseUrl('ollama', 'http://127.0.0.1:9999/v1'), 'http://127.0.0.1:9999/v1');
+  assert.equal(core.providerRequiresApiKey('ollama'), false);
+  assert.equal(core.providerRequiresApiKey('lmstudio'), false);
+  assert.equal(core.providerRequiresApiKey('openai-compatible'), true);
+});
+
+test('parseModelList reads OpenAI, Gemini and string lists', () => {
+  assert.deepEqual(core.parseModelList('{"data":[{"id":"llama3"},{"id":"qwen"}]}'), ['llama3', 'qwen']);
+  assert.deepEqual(core.parseModelList({ models: [{ name: 'models/gemini-2.0-flash' }] }), ['gemini-2.0-flash']);
+  assert.deepEqual(core.parseModelList('not json'), []);
+});
+
+test('issue extraction and validation handle PROJ-123 and #123', () => {
+  assert.equal(core.extractIssueKey('feature/PROJ-123-add', []), 'PROJ-123');
+  assert.equal(core.extractIssueKey('main', ['fix: thing #42']), '#42');
+  assert.equal(core.extractIssueKey('feature/sha-256-change', []), null);
+  assert.equal(core.isIssueReference('PROJ-123'), true);
+  assert.equal(core.isIssueReference('#123'), true);
+  assert.equal(core.isIssueReference('not an issue'), false);
+  assert.equal(core.normalizeIssueReference('proj-7'), 'PROJ-7');
+});
+
+test('scopeCandidates uses changed top-level dirs and recent subject scopes', () => {
+  const scopes = core.scopeCandidates([
+    { path: 'src/a.js' }, { path: 'docs/x.md' }, { path: 'readme.md' },
+  ], ['feat(api): x', 'fix: y']);
+  assert.deepEqual(scopes, ['api', 'docs', 'src']);
+});
+
+test('composeCommitMessage builds header, body, breaking footer and issue footer', () => {
+  const text = core.composeCommitMessage({
+    type: 'feat', scope: 'api', subject: 'add x', body: 'more detail',
+    breaking: true, breakingDescription: 'drop y', issue: 'PROJ-1',
+  });
+  assert.equal(text, 'feat(api)!: add x\n\nmore detail\n\nBREAKING CHANGE: drop y\nRefs: PROJ-1');
+  const plain = core.composeCommitMessage({ type: 'fix', subject: 'trim x' });
+  assert.equal(plain, 'fix: trim x');
+});
+
+test('format prompt also receives the prompt suffix', () => {
+  const withSuffix = core.buildFormatPrompt({ currentMessage: 'x', promptSuffix: 'Be terse.' });
+  assert.match(withSuffix, /Be terse\./);
+  assert.doesNotMatch(core.buildFormatPrompt({ currentMessage: 'x' }), /Additional instructions/);
+});
+
+test('compose omits the BREAKING CHANGE footer when its description is empty', () => {
+  assert.equal(core.composeCommitMessage({ type: 'feat', subject: 'x', breaking: true }), 'feat!: x');
+});
