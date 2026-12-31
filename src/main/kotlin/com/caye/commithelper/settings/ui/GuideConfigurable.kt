@@ -1,9 +1,13 @@
 package com.caye.commithelper.settings.ui
 
 import com.caye.commithelper.i18n.CommitHelperBundle
+import com.caye.commithelper.model.ChangeItem
+import com.caye.commithelper.model.GeneratedMessage
 import com.caye.commithelper.settings.Diagnostic
 import com.caye.commithelper.settings.DiagnosticSeverity
 import com.caye.commithelper.settings.SettingsDiagnostics
+import com.caye.commithelper.template.DefaultTemplates
+import com.caye.commithelper.template.MessageRenderer
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.options.Configurable
 import com.intellij.ui.ColorUtil
@@ -56,9 +60,9 @@ class GuideConfigurable : Configurable {
 
     private fun copyRow(): JComponent {
         val buttons = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0))
-        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copyFormat"), "{items}"))
-        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copyItemLine"), "{text}"))
-        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copySample"), CommitHelperBundle.message("settings.guide.sample")))
+        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copyFormat"), GuideCopyValues.formatTemplate))
+        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copyItemLine"), GuideCopyValues.itemLine))
+        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copySample"), GuideCopyValues.sampleMessage))
         buttons.add(copyStatus)
         buttons.maximumSize = java.awt.Dimension(Int.MAX_VALUE, 34)
         return buttons
@@ -124,4 +128,21 @@ class GuideConfigurable : Configurable {
     override fun disposeUIResources() {
         root = null
     }
+}
+
+/** Values behind the three guide copy buttons — always the real shipped defaults, never field labels. */
+internal object GuideCopyValues {
+    val formatTemplate: String = DefaultTemplates.FORMAT
+    val itemLine: String = DefaultTemplates.ITEM_LINE
+
+    private val sample = GeneratedMessage(
+        subject = "feat(settings): split configuration into pages",
+        items = listOf(
+            ChangeItem("feat", "settings", "add General, LLM and Commit Content pages"),
+            ChangeItem("fix", "template", "keep the built-in template read-only"),
+            ChangeItem("docs", "", "document the project defaults page"),
+        ),
+    )
+
+    val sampleMessage: String = MessageRenderer.render(sample, formatTemplate, itemLine)
 }
