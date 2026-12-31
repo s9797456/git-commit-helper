@@ -66,11 +66,12 @@
 
 <h3>Configuration help</h3>
 <p>
-  The most common setup mistake is pasting the field labels into the inputs. The two template
-  fields are exactly <code>Format template = {items}</code> and <code>Item line = {text}</code>;
-  <code>{text}</code> is only replaced in Item line. Putting it in Format template (or pasting
-  &quot;Format template:&quot; / &quot;Item line:&quot;) makes the output contain those literal
-  texts or becomes empty. The Guide tab shows the same explanation, copy buttons and a self-check.
+  The most common setup mistake is pasting the field labels into the inputs. The shipped
+  defaults are <code>Format template = {subject}\n\n{items}\n</code> and
+  <code>Item line = - [{type}]{scope} {text}</code>. <code>{text}</code> is only replaced in
+  Item line. Putting it in Format template (or pasting &quot;Format template:&quot; /
+  &quot;Item line:&quot;) makes the output contain those literal texts or becomes empty.
+  The Guide tab shows the same explanation, copy buttons and a self-check.
 </p>
 
 <h3>Privacy</h3>
