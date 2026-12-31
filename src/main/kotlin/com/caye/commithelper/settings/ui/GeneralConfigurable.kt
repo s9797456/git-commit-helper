@@ -24,6 +24,7 @@ class GeneralConfigurable : Configurable {
     private val confirmSending = JCheckBox(CommitHelperBundle.message("settings.general.confirmSending"))
     private val includeDiff = JCheckBox(CommitHelperBundle.message("settings.general.includeDiff"))
     private val useRepoTemplate = JCheckBox(CommitHelperBundle.message("settings.general.useRepoTemplate"))
+    private val blockOnValidationErrors = JCheckBox(CommitHelperBundle.message("settings.general.blockOnErrors"))
 
     private val showGenerate = JCheckBox(
         CommitHelperBundle.message("settings.general.showGenerate", CommitHelperBundle.message("action.generate.text")),
@@ -35,6 +36,9 @@ class GeneralConfigurable : Configurable {
         CommitHelperBundle.message("settings.general.showContext", CommitHelperBundle.message("action.context.text")),
     )
     private val showRelease = JCheckBox(CommitHelperBundle.message("settings.general.showRelease"))
+    private val showCompose = JCheckBox(
+        CommitHelperBundle.message("settings.general.showCompose", CommitHelperBundle.message("action.compose.text")),
+    )
     private val stagedOnly = JCheckBox(CommitHelperBundle.message("settings.general.stagedOnly"))
     private val branchExamplesArea = SettingsUi.textArea(3, 40)
     private val tagRulesArea = SettingsUi.textArea(3, 40)
@@ -70,10 +74,13 @@ class GeneralConfigurable : Configurable {
         column.add(SettingsUi.leftAligned(confirmSending))
         column.add(SettingsUi.leftAligned(includeDiff))
         column.add(SettingsUi.leftAligned(useRepoTemplate))
+        column.add(SettingsUi.leftAligned(blockOnValidationErrors))
+        column.add(SettingsUi.hint(CommitHelperBundle.message("settings.general.validationHint")))
 
         column.add(SettingsUi.section(CommitHelperBundle.message("settings.general.section.actions")))
         column.add(SettingsUi.hint(CommitHelperBundle.message("settings.general.actionsHint")))
         column.add(SettingsUi.leftAligned(showGenerate))
+        column.add(SettingsUi.leftAligned(showCompose))
         column.add(SettingsUi.leftAligned(showFormat))
         column.add(SettingsUi.leftAligned(showContext))
         column.add(SettingsUi.leftAligned(showRelease))
@@ -118,6 +125,8 @@ class GeneralConfigurable : Configurable {
         state.showFormatAction = showFormat.isSelected
         state.showContextAction = showContext.isSelected
         state.showReleaseAction = showRelease.isSelected
+        state.showComposeAction = showCompose.isSelected
+        state.blockOnValidationErrors = blockOnValidationErrors.isSelected
         state.stagedOnly = stagedOnly.isSelected
         state.branchExamples = branchExamplesArea.text.lines().map { it.trim() }
             .filter { it.isNotEmpty() }.take(10).toMutableList()
@@ -142,6 +151,8 @@ class GeneralConfigurable : Configurable {
         showFormat.isSelected = state.showFormatAction
         showContext.isSelected = state.showContextAction
         showRelease.isSelected = state.showReleaseAction
+        showCompose.isSelected = state.showComposeAction
+        blockOnValidationErrors.isSelected = state.blockOnValidationErrors
         stagedOnly.isSelected = state.stagedOnly
         branchExamplesArea.text = state.branchExamples.joinToString("\n")
         tagRulesArea.text = state.tagRules
@@ -171,6 +182,8 @@ class GeneralConfigurable : Configurable {
         maxCharsField.text,
         excludesArea.text,
         showRelease.isSelected,
+        showCompose.isSelected,
+        blockOnValidationErrors.isSelected,
         stagedOnly.isSelected,
         branchExamplesArea.text,
         tagRulesArea.text,
