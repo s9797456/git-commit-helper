@@ -5,8 +5,8 @@ import com.caye.commithelper.model.ChangeItem
 import com.caye.commithelper.model.GeneratedMessage
 import com.caye.commithelper.settings.Diagnostic
 import com.caye.commithelper.settings.DiagnosticSeverity
+import com.caye.commithelper.settings.EffectiveSettings
 import com.caye.commithelper.settings.SettingsDiagnostics
-import com.caye.commithelper.template.DefaultTemplates
 import com.caye.commithelper.template.MessageRenderer
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.options.Configurable
@@ -60,17 +60,17 @@ class GuideConfigurable : Configurable {
 
     private fun copyRow(): JComponent {
         val buttons = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0))
-        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copyFormat"), GuideCopyValues.formatTemplate))
-        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copyItemLine"), GuideCopyValues.itemLine))
-        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copySample"), GuideCopyValues.sampleMessage))
+        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copyFormat")) { GuideCopyValues.formatTemplate })
+        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copyItemLine")) { GuideCopyValues.itemLine })
+        buttons.add(copyButton(CommitHelperBundle.message("settings.guide.copySample")) { GuideCopyValues.sampleMessage })
         buttons.add(copyStatus)
         buttons.maximumSize = java.awt.Dimension(Int.MAX_VALUE, 34)
         return buttons
     }
 
-    private fun copyButton(label: String, value: String): JButton = JButton(label).apply {
+    private fun copyButton(label: String, value: () -> String): JButton = JButton(label).apply {
         addActionListener {
-            CopyPasteManager.getInstance().setContents(StringSelection(value))
+            CopyPasteManager.getInstance().setContents(StringSelection(value()))
             copyStatus.text = CommitHelperBundle.message("settings.guide.copied")
         }
     }
@@ -130,11 +130,8 @@ class GuideConfigurable : Configurable {
     }
 }
 
-/** Values behind the three guide copy buttons — always the real shipped defaults, never field labels. */
+/** Values behind the three guide copy buttons — always the current local default template, never field labels. */
 internal object GuideCopyValues {
-    val formatTemplate: String = DefaultTemplates.FORMAT
-    val itemLine: String = DefaultTemplates.ITEM_LINE
-
     private val sample = GeneratedMessage(
         subject = "feat(settings): split configuration into pages",
         items = listOf(
@@ -144,5 +141,12 @@ internal object GuideCopyValues {
         ),
     )
 
-    val sampleMessage: String = MessageRenderer.render(sample, formatTemplate, itemLine)
+    val formatTemplate: String
+        get() = EffectiveSettings.template(null).format
+
+    val itemLine: String
+        get() = EffectiveSettings.template(null).itemLine
+
+    val sampleMessage: String
+        get() = MessageRenderer.render(sample, formatTemplate, itemLine)
 }
