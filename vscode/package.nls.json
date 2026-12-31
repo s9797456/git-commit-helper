@@ -25,7 +25,7 @@
   "config.scope.all": "All tracked changes (staged and unstaged) plus untracked files",
   "config.confirm.desc": "Ask before sending the diff to the configured provider.",
   "config.includeDiff.desc": "Send the unified diff. Disable to send only the file list.",
-  "config.maxDiffChars.desc": "Maximum diff characters sent to the model; longer diffs are truncated.",
+  "config.maxDiffChars.desc": "Maximum diff characters sent to the model; a fair per-file share is allocated when the diff is larger.",
   "config.maxTokens.desc": "Maximum output tokens for the model response.",
   "config.timeout.desc": "Request timeout in seconds.",
   "config.temperature.desc": "Model temperature for generation.",
@@ -37,5 +37,11 @@
   "config.stagedOnly.desc": "Use only staged changes for commit-message generation.",
   "config.branchExamples.desc": "Example branch names for the LLM (3 examples recommended).",
   "config.tagRules.desc": "Tag examples or rules for the LLM; used independently from branch names.",
-  "config.showReleaseAction.desc": "Show the Commit / Push / Tag (LLM) command."
+  "config.showReleaseAction.desc": "Show the Commit / Push / Tag (LLM) command.",
+  "command.compose": "Compose Commit Message",
+  "command.showValidationProblems": "Show Commit Message Validation Problems",
+  "config.provider.ollama": "Ollama local server (no API key needed)",
+  "config.provider.lmstudio": "LM Studio local server (no API key needed)",
+  "config.promptSuffix.desc": "Extra text appended to the commit message prompt (custom prompt suffix).",
+  "config.blockWriteOnError.desc": "Block writing a generated/composed message when commitlint rules report errors. Default off: warn only."
 }
