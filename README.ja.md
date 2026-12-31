@@ -33,7 +33,7 @@
 
 - [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=me-tool.commit-helper-me-tool)（拡張 ID `me-tool.commit-helper-me-tool`）
 - Marketplace には Trusted Publishing で申請済みです。検証完了までは
-  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.3) の VSIX をインストールしてください。
+  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.3.1) の VSIX をインストールしてください。
 - VS Code で **Extensions → ... → Install from VSIX...**
 
 ## 機能
@@ -50,7 +50,11 @@
 - **ネイティブ Push** — 分割フローから IntelliJ の VCS Push ページを開きます。
 - **Issue / CI 支援** — ブランチ名や最近のコミットから `{issue}` を抽出、Skip CI、
   changelog / PR 説明のプレビュー。
-- **4 言語** — English、简体中文、日本語、한국어。
+- - **コミットメッセージ品質ゲート** — commitlint 互換の静的設定、既定は警告・任意でブロック、機械的修正。
+- **Compose Commit Message** — type / scope / subject / body と breaking change / issue 支援。
+- **ローカルモデルプリセット** — Ollama と LM Studio をループバックで利用、API キー不要。
+- **プロンプト制御の拡張** — カスタム prompt suffix、ファイル単位の公平な diff 予算、生成キャンセル。
+**4 言語** — English、简体中文、日本語、한국어。
 - **プライバシー** — API キーは IDE の資格情報ストアに保存。テレメトリなし。
 
 ## スマートコミット分割
@@ -66,7 +70,7 @@
 選択したすべてのファイルがちょうど 1 つのグループに含まれる必要があります。未知・欠落・重複が
 ある場合は計画を拒否します。不正な出力は 1 回再試行し、その後は決定的グループ化にフォールバックします。
 
-> 0.2.3 のスマート分割は**ファイル単位**です。1 ファイル内の hunk 分割は行いません。
+> 0.3.1 のスマート分割は**ファイル単位**です。1 ファイル内の hunk 分割は行いません。
 
 ## 安全境界
 
