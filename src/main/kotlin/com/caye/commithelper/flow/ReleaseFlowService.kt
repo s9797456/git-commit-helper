@@ -162,7 +162,8 @@ class ReleaseFlowService(private val project: Project) {
         val state = settings.state
         val provider = state.provider
         val protocol = LlmProtocols.of(provider) ?: throw IllegalStateException("The LLM provider is Local only.")
-        val apiKey = ApiKeyStore.get(provider) ?: throw IllegalStateException("No API key configured.")
+        val apiKey = ApiKeyStore.get(provider).orEmpty()
+        if (provider.requiresApiKey && apiKey.isBlank()) throw IllegalStateException("No API key configured.")
         return LlmClient(protocol, settings.configFor(provider), apiKey).complete(prompt)
     }
 
