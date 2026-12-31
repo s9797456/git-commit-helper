@@ -137,6 +137,112 @@ function truncateDiff(diff, maxChars) {
   return head + '\n\n[diff truncated after ' + limit + ' of ' + text.length + ' characters]\n';
 }
 
+/* ------------------------------------------------------------------ */
+/* Diff character budget with fair per-file allocation                */
+/* ------------------------------------------------------------------ */
+
+function splitDiffBlocks(diffText) {
+  const text = String(diffText || '');
+  const starts = [];
+  const re = /^diff --git /gm;
+  let match;
+  while ((match = re.exec(text))) starts.push(match.index);
+  if (starts.length === 0) return [];
+  const blocks = [];
+  for (let i = 0; i < starts.length; i += 1) {
+    const start = starts[i];
+    const end = i + 1 < starts.length ? starts[i + 1] : text.length;
+    const body = text.slice(start, end);
+    blocks.push({ path: diffBlockPath(body), text: body });
+  }
+  return blocks;
+}
+
+function diffBlockPath(block) {
+  const plus = /^\+\+\+ (?:b\/)?(.+)$/m.exec(block);
+  if (plus && plus[1].trim() !== '/dev/null') return plus[1].trim();
+  const minus = /^--- (?:a\/)?(.+)$/m.exec(block);
+  if (minus) return minus[1].trim();
+  const git = /^diff --git a\/(.*?) b\/(.*)$/m.exec(block);
+  if (git) return git[2].trim();
+  return 'unknown';
+}
+
+/** Water-filling: small files keep everything, the rest split the remainder. */
+function fairShares(sizes, budget) {
+  const shares = new Array(sizes.length).fill(0);
+  const order = sizes.map((size, index) => ({ size, index })).sort((a, b) => a.size - b.size);
+  let remaining = budget;
+  let left = order.length;
+  for (let i = 0; i < order.length; i += 1) {
+    if (left <= 0) break;
+    const share = Math.floor(remaining / left);
+    if (order[i].size <= share) {
+      shares[order[i].index] = order[i].size;
+      remaining -= order[i].size;
+      left -= 1;
+    } else {
+      for (let j = i; j < order.length; j += 1) shares[order[j].index] = share;
+      break;
+    }
+  }
+  return shares;
+}
+
+/**
+ * Split a character budget fairly across the files of a unified diff. Small
+ * files are kept whole; the largest files share the remaining budget. The
+ * result always fits within the requested budget when the input exceeds it.
+ */
+function allocateDiffBudget(diffText, maxChars) {
+  const text = String(diffText || '');
+  const budget = Math.max(1000, Number(maxChars) || 60000);
+  const blocks = splitDiffBlocks(text);
+  if (text.length <= budget) {
+    return { text, sampled: false, budget, totalChars: text.length, files: blocks.length,
+      truncatedFiles: [], omittedFiles: [] };
+  }
+  if (!blocks.length) {
+    const clipped = text.slice(0, Math.max(0, budget - 80));
+    return { text: clipped + '\n\n[diff truncated after ' + clipped.length + ' of ' + text.length +
+      ' characters]\n', sampled: true, budget, totalChars: text.length, files: 0,
+      truncatedFiles: [], omittedFiles: [] };
+  }
+
+  const reserve = Math.min(800, Math.floor(budget / 8));
+  const bodyBudget = budget - reserve;
+  const sizes = blocks.map((block) => block.text.length);
+  const shares = fairShares(sizes, bodyBudget);
+  const parts = [];
+  const truncatedFiles = [];
+  const omittedFiles = [];
+  for (let i = 0; i < blocks.length; i += 1) {
+    const block = blocks[i];
+    const size = sizes[i];
+    const share = shares[i];
+    if (share >= size) { parts.push(block.text); continue; }
+    const marker = '\n... [diff truncated: ' + share + ' of ' + size + ' characters for ' +
+      block.path + ']\n';
+    if (share <= marker.length + 80) { omittedFiles.push(block.path); continue; }
+    let piece = block.text.slice(0, share - marker.length);
+    const cut = piece.lastIndexOf('\n');
+    if (cut > piece.length * 0.5) piece = piece.slice(0, cut + 1);
+    parts.push(piece + marker);
+    truncatedFiles.push(block.path);
+  }
+  let note = 'NOTE: diff sampled to fit ' + budget + ' characters with a fair per-file share. ' +
+    truncatedFiles.length + ' file(s) truncated; ' + omittedFiles.length + ' file(s) omitted.';
+  if (omittedFiles.length) {
+    note += ' Omitted: ' + omittedFiles.slice(0, 10).join(', ') +
+      (omittedFiles.length > 10 ? ', ...' : '') + '.';
+  }
+  note = note.slice(0, Math.max(0, reserve - 2));
+  let output = note + '\n\n' + parts.join('');
+  if (output.length > budget) output = output.slice(0, budget);
+  return { text: output, sampled: true, budget, totalChars: text.length, files: blocks.length,
+    truncatedFiles, omittedFiles };
+}
+
 function typeNames(types) {
   return (types || []).map((item) => {
     if (typeof item === 'string') return item;
@@ -183,13 +289,17 @@ function buildPrompt(options) {
     suffix += '\n\nDiff:\n' + String(opts.diffText || '(diff content disabled)');
   }
   if (!template.includes(DETAIL_MARKER)) suffix += CONCRETE_RULES;
+  const promptSuffix = String(opts.promptSuffix || '').trim();
+  if (promptSuffix) {
+    suffix += '\n\nAdditional instructions supplied by the user (must be followed):\n' + promptSuffix;
+  }
   return prompt.trimEnd() + suffix + '\n';
 }
 
 function buildFormatPrompt(options) {
   const opts = options || {};
   const types = typeNames(opts.types || DEFAULT_TYPES);
-  return [
+  const lines = [
     'Reformat the existing git commit message below.',
     'Return STRICTLY valid JSON only, no Markdown and no commentary:',
     '{"subject":"one-line summary","items":[{"type":"feat","scope":"optional","text":"change detail"}],"issue":null}',
@@ -205,7 +315,10 @@ function buildFormatPrompt(options) {
     '',
     'Important: return JSON only.',
     DETAIL_MARKER,
-  ].join('\n');
+  ];
+  const custom = String(opts.promptSuffix || '').trim();
+  if (custom) lines.push('', 'Additional instructions supplied by the user (must be followed):', custom);
+  return lines.join('\n');
 }
 
 /** Remove fences and parse the first JSON object; null when unusable. */
@@ -420,26 +533,191 @@ function buildReleaseTagPrompt(commitMessage, diffText, branchName, tagRules, ex
   ].join('\n');
 }
 
+/* ------------------------------------------------------------------ */
+/* Provider URL policy + local model presets                          */
+/* ------------------------------------------------------------------ */
+
+const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
+const LOCAL_PROVIDER_URLS = {
+  ollama: 'http://127.0.0.1:11434/v1',
+  lmstudio: 'http://127.0.0.1:1234/v1',
+};
+
+function providerRequiresApiKey(provider) {
+  return !(provider === 'local' || provider === 'ollama' || provider === 'lmstudio');
+}
+
+function effectiveBaseUrl(provider, configuredBaseUrl) {
+  const configured = String(configuredBaseUrl || '').trim();
+  if (Object.prototype.hasOwnProperty.call(LOCAL_PROVIDER_URLS, provider)) {
+    if (!configured || configured === DEFAULT_OPENAI_BASE_URL) return LOCAL_PROVIDER_URLS[provider];
+  }
+  return configured;
+}
+
+function isLoopbackHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
+}
+
+/** HTTPS anywhere, or plain HTTP only for loopback hosts. */
+function validateBaseUrl(urlString) {
+  const raw = String(urlString || '').trim();
+  if (!raw) return 'Base URL is empty.';
+  let parsed;
+  try { parsed = new URL(raw); } catch (_) { return 'Base URL is not a valid URL.'; }
+  if (parsed.protocol === 'https:') return null;
+  if (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname)) return null;
+  return 'Only HTTPS URLs, or HTTP on localhost / 127.0.0.1 / ::1, are allowed.';
+}
+
+function parseModelList(payload) {
+  let data = payload;
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data); } catch (_) { return []; }
+  }
+  if (!data) return [];
+  const list = Array.isArray(data) ? data : Array.isArray(data.data) ? data.data
+    : Array.isArray(data.models) ? data.models : [];
+  const names = [];
+  for (const item of list) {
+    const name = typeof item === 'string' ? item : item && (item.id || item.name || item.model);
+    if (!name) continue;
+    const cleaned = String(name).replace(/^models\//, '');
+    if (!names.includes(cleaned)) names.push(cleaned);
+  }
+  return names;
+}
+
+/* ------------------------------------------------------------------ */
+/* Issue + scope helpers and the Compose Commit Message builder       */
+/* ------------------------------------------------------------------ */
+
+const ISSUE_KEY_REGEX = /(?<![A-Za-z0-9])[A-Z][A-Z0-9]{1,9}-\d+(?![0-9])/;
+const ISSUE_LOOSE_REGEX = /(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]{1,9}-\d+(?![0-9])/g;
+const ISSUE_BLOCKLIST = new Set([
+  'utf', 'iso', 'sha', 'md', 'rfc', 'http', 'https', 'tls', 'ssl', 'ipv',
+  'base64', 'ascii', 'unicode', 'node', 'jdk', 'java', 'vue', 'es', 'sha1', 'sha256',
+]);
+
+function firstIssueMatch(text) {
+  const value = String(text || '');
+  const strict = ISSUE_KEY_REGEX.exec(value);
+  if (strict) return strict[0].toUpperCase();
+  ISSUE_LOOSE_REGEX.lastIndex = 0;
+  let match;
+  while ((match = ISSUE_LOOSE_REGEX.exec(value))) {
+    const prefix = match[0].split('-')[0].toLowerCase();
+    if (ISSUE_BLOCKLIST.has(prefix)) continue;
+    return match[0].toUpperCase();
+  }
+  return null;
+}
+
+/** IssueKeyExtractor parity: branch first, then recent commit subjects. */
+function extractIssueKey(branchName, commitSubjects) {
+  if (branchName) {
+    const fromBranch = firstIssueMatch(branchName);
+    if (fromBranch) return fromBranch;
+  }
+  for (const subject of commitSubjects || []) {
+    const hit = firstIssueMatch(subject);
+    if (hit) return hit;
+  }
+  const hashFromBranch = branchName ? /#\d+/.exec(String(branchName)) : null;
+  if (hashFromBranch) return hashFromBranch[0];
+  for (const subject of commitSubjects || []) {
+    const hit = /#\d+/.exec(String(subject));
+    if (hit) return hit[0];
+  }
+  return null;
+}
+
+function isIssueReference(value) {
+  return /^(?:[A-Za-z][A-Za-z0-9]*-\d+|#\d+)$/.test(String(value || '').trim());
+}
+
+function normalizeIssueReference(value) {
+  const text = String(value || '').trim();
+  if (/^#\d+$/.test(text)) return text;
+  return text.toUpperCase();
+}
+
+function subjectScope(subject) {
+  const match = /^[A-Za-z0-9_-]+\(([^()]+)\)!?:/.exec(String(subject || ''));
+  return match ? match[1].trim() : null;
+}
+
+/** scope-enum candidates: changed top-level dirs + scopes in recent subjects. */
+function scopeCandidates(changes, subjects) {
+  const values = new Set();
+  for (const change of changes || []) {
+    const file = String(change && change.path || '').replace(/\\/g, '/');
+    const index = file.indexOf('/');
+    if (index > 0) values.add(file.slice(0, index));
+  }
+  for (const subject of subjects || []) {
+    const scope = subjectScope(subject);
+    if (scope) values.add(scope);
+  }
+  return Array.from(values).filter(Boolean).sort((a, b) => a.localeCompare(b));
+}
+
+function composeCommitMessage(fields) {
+  const input = fields || {};
+  const type = String(input.type || '').trim();
+  const scope = String(input.scope || '').trim();
+  const subject = String(input.subject || '').trim().replace(/\s+/g, ' ');
+  const body = String(input.body || '').replace(/\r\n?/g, '\n').trim();
+  const breaking = Boolean(input.breaking);
+  const breakingDescription = String(input.breakingDescription || '').replace(/\r\n?/g, '\n').trim();
+  const issue = String(input.issue || '').trim();
+  const header = type + (scope ? '(' + scope + ')' : '') + (breaking ? '!' : '') + ': ' + subject;
+  const paragraphs = [header];
+  if (body) paragraphs.push(body);
+  const footer = [];
+  if (breaking && breakingDescription) footer.push('BREAKING CHANGE: ' + breakingDescription);
+  if (issue) footer.push('Refs: ' + issue);
+  if (footer.length) paragraphs.push(footer.join('\n'));
+  return paragraphs.join('\n\n').trim();
+}
+
 module.exports = {
+  DEFAULT_OPENAI_BASE_URL,
   DEFAULT_TYPES,
+  LOCAL_PROVIDER_URLS,
+  allocateDiffBudget,
   buildReleaseBranchPrompt, buildReleaseTagPrompt, parseReleaseBranch, parseReleaseTag, validReleaseRef,
   DETAIL_MARKER,
   buildFormatPrompt,
   buildPrompt,
+  composeCommitMessage,
   detectLanguage,
+  effectiveBaseUrl,
+  extractIssueKey,
+  fairShares,
   fileListText,
   filterChanges,
   findIssue,
+  isIssueReference,
+  isLoopbackHost,
   isNoiseFile,
   languageName,
   localMessage,
   mergeStats,
+  normalizeIssueReference,
+  parseModelList,
   parseModelResponse,
   parseNameStatus,
   parseNumStat,
+  providerRequiresApiKey,
   qualityWarnings,
   renderMessage,
+  scopeCandidates,
+  splitDiffBlocks,
   statusLabel,
+  subjectScope,
   truncateDiff,
   typeNames,
+  validateBaseUrl,
 };
