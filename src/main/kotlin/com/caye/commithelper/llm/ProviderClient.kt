@@ -5,7 +5,12 @@ import com.caye.commithelper.settings.ProviderConfig
 import com.caye.commithelper.settings.ProviderKind
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.openapi.progress.ProgressIndicator
 import java.net.URI
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -63,12 +68,13 @@ object OpenAiCompatProtocol : LlmProtocol {
             })
         }.toString()
 
+        // Ollama / LM Studio need no API key: only send the header when a key is present.
+        val headers = LinkedHashMap<String, String>()
+        headers["Content-Type"] = "application/json"
+        if (apiKey.isNotBlank()) headers["Authorization"] = "Bearer $apiKey"
         return HttpRequestSpec(
             url = joinUrl(config.baseUrl, "chat/completions"),
-            headers = mapOf(
-                "Content-Type" to "application/json",
-                "Authorization" to "Bearer $apiKey",
-            ),
+            headers = headers,
             body = body,
         )
     }
@@ -209,9 +215,15 @@ class LlmClient(
     private val httpClient: HttpClient = defaultClient(config.timeoutSeconds),
 ) {
 
-    fun complete(prompt: String, maxTokens: Int = config.maxTokens, temperature: Double = config.temperature): String {
+    fun complete(
+        prompt: String,
+        maxTokens: Int = config.maxTokens,
+        temperature: Double = config.temperature,
+        indicator: ProgressIndicator? = null,
+    ): String {
         if (config.baseUrl.isBlank()) throw LlmException(CommitHelperBundle.message("error.llm.baseUrlMissing"))
         if (config.model.isBlank()) throw LlmException(CommitHelperBundle.message("error.llm.modelMissing"))
+        UrlPolicy.requireAllowed(config.baseUrl)
 
         val spec = protocol.buildRequest(config, apiKey, prompt, maxTokens, temperature)
         val request = HttpRequest.newBuilder(URI.create(spec.url))
@@ -220,12 +232,7 @@ class LlmClient(
             .POST(HttpRequest.BodyPublishers.ofString(spec.body))
             .build()
 
-        val response = try {
-            httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-        } catch (e: Exception) {
-            throw LlmException(CommitHelperBundle.message("error.llm.requestFailed", e.message.orEmpty()), e)
-        }
-
+        val response = send(request, indicator)
         val status = response.statusCode()
         if (status !in 200..299) {
             throw LlmException(
@@ -240,9 +247,74 @@ class LlmClient(
         return protocol.parseResponse(response.body())
     }
 
+    /**
+     * GET /models for model discovery (Ollama: /v1/models, LM Studio: /v1/models).
+     * Only the base URL and the URL policy are required; the model field may still be empty.
+     */
+    fun listModels(indicator: ProgressIndicator? = null): List<String> {
+        if (config.baseUrl.isBlank()) throw LlmException(CommitHelperBundle.message("error.llm.baseUrlMissing"))
+        UrlPolicy.requireAllowed(config.baseUrl)
+        val builder = HttpRequest.newBuilder(URI.create(joinUrl(config.baseUrl, "models")))
+            .timeout(Duration.ofSeconds(config.timeoutSeconds.toLong().coerceAtLeast(1)))
+            .GET()
+        if (apiKey.isNotBlank()) builder.header("Authorization", "Bearer $apiKey")
+        val response = send(builder.build(), indicator)
+        val status = response.statusCode()
+        if (status !in 200..299) {
+            throw LlmException(
+                CommitHelperBundle.message("error.llm.httpStatus", "models", status, sanitize(response.body())),
+            )
+        }
+        return ModelDiscovery.parseModelIds(response.body())
+    }
+
+    /**
+     * Sends one request. When a ProgressIndicator is given the in-flight HTTP call can be
+     * cancelled (cancel generation in the message flow): the future is aborted and
+     * ProcessCanceledException propagates so the caller shows the cancelled notice.
+     */
+    private fun send(request: HttpRequest, indicator: ProgressIndicator?): HttpResponse<String> {
+        if (indicator == null) {
+            return try {
+                httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+            } catch (e: ProcessCanceledException) {
+                throw e
+            } catch (e: Exception) {
+                throw LlmException(CommitHelperBundle.message("error.llm.requestFailed", e.message.orEmpty()), e)
+            }
+        }
+        indicator.checkCanceled()
+        val future = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+        try {
+            while (true) {
+                indicator.checkCanceled()
+                try {
+                    return future.get(100, TimeUnit.MILLISECONDS)
+                } catch (_: TimeoutException) {
+                    // keep polling until the answer arrives or the user cancels
+                }
+            }
+        } catch (e: ProcessCanceledException) {
+            future.cancel(true)
+            throw e
+        } catch (e: InterruptedException) {
+            future.cancel(true)
+            Thread.currentThread().interrupt()
+            throw LlmException(CommitHelperBundle.message("error.llm.requestFailed", "cancelled"), e)
+        } catch (e: ExecutionException) {
+            future.cancel(true)
+            val cause = e.cause ?: e
+            throw LlmException(CommitHelperBundle.message("error.llm.requestFailed", cause.message.orEmpty()), cause)
+        } catch (e: Exception) {
+            future.cancel(true)
+            throw LlmException(CommitHelperBundle.message("error.llm.requestFailed", e.message.orEmpty()), e)
+        }
+    }
+
     /** Never echo the API key back into a user-visible message. */
     private fun sanitize(body: String): String {
-        val clipped = body.replace(apiKey, "***").trim()
+        val masked = if (apiKey.isBlank()) body else body.replace(apiKey, "***")
+        val clipped = masked.trim()
         return if (clipped.length > 400) clipped.take(400) + "..." else clipped
     }
 
@@ -259,6 +331,8 @@ object LlmProtocols {
         ProviderKind.OPENAI_COMPATIBLE -> OpenAiCompatProtocol
         ProviderKind.ANTHROPIC -> AnthropicProtocol
         ProviderKind.GEMINI -> GeminiProtocol
+        ProviderKind.OLLAMA -> OpenAiCompatProtocol
+        ProviderKind.LM_STUDIO -> OpenAiCompatProtocol
         ProviderKind.LOCAL_ONLY -> null
     }
 }
