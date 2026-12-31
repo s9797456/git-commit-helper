@@ -17,14 +17,15 @@ import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.actionSystem.DataContext
-import com.intellij.openapi.actionSystem.DataKey
+import com.intellij.openapi.actionSystem.ex.ActionUtil
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vcs.VcsDataKeys
-import com.intellij.openapi.vcs.changes.ChangeListManager
+import com.intellij.openapi.vcs.FileStatusManager
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
 import git4idea.GitVcs
@@ -108,7 +109,7 @@ object SplitFlow {
                 ApplicationManager.getApplication().invokeLater {
                     try {
                         if (result.success) {
-                            ChangeListManager.getInstance(project).scheduleUpdate()
+                            FileStatusManager.getInstance(project).fileStatusesChanged()
                             Notifier.info(project, CommitHelperBundle.message("split.committed", result.committedFiles))
                             if (result.otherStagedFiles.isNotEmpty()) {
                                 Notifier.warn(
@@ -145,28 +146,12 @@ object SplitFlow {
             LocalFileSystem.getInstance().refreshAndFindFileByIoFile(if (file.isAbsolute) file else File(project.basePath ?: ".", path))
         }
         val virtualFile: VirtualFile? = files.firstOrNull()
-        val dataContext = object : DataContext {
-            override fun getData(dataId: String): Any? = when (dataId) {
-                CommonDataKeys.PROJECT.name -> project
-                CommonDataKeys.VIRTUAL_FILE.name -> virtualFile
-                CommonDataKeys.VIRTUAL_FILE_ARRAY.name -> files.toTypedArray()
-                VcsDataKeys.VCS.name -> GitVcs.getInstance(project)
-                else -> null
-            }
-
-            override fun <T : Any?> getData(dataId: DataKey<T>): T? {
-                val value: Any? = when (dataId) {
-                    CommonDataKeys.PROJECT -> project
-                    CommonDataKeys.VIRTUAL_FILE -> virtualFile
-                    CommonDataKeys.VIRTUAL_FILE_ARRAY -> files.toTypedArray()
-                    VcsDataKeys.VCS -> GitVcs.getInstance(project)
-                    else -> null
-                }
-                @Suppress("UNCHECKED_CAST")
-                return value as T?
-            }
-        }
-        val event = AnActionEvent.createFromAnAction(action, null, "Commit Helper", dataContext)
-        action.actionPerformed(event)
+        val data = HashMap<String, Any>()
+        data[CommonDataKeys.PROJECT.name] = project
+        if (virtualFile != null) data[CommonDataKeys.VIRTUAL_FILE.name] = virtualFile
+        data[CommonDataKeys.VIRTUAL_FILE_ARRAY.name] = files.toTypedArray()
+        data[VcsDataKeys.VCS.name] = GitVcs.getInstance(project)
+        val dataContext = SimpleDataContext.getSimpleContext(data, DataContext.EMPTY_CONTEXT)
+        ActionUtil.invokeAction(action, dataContext, "Commit Helper", null, null)
     }
 }
