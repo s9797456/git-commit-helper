@@ -6,6 +6,8 @@ import com.caye.commithelper.settings.CommitHelperSettings
 import com.caye.commithelper.settings.LanguageOption
 import com.caye.commithelper.settings.SkipCiPosition
 import com.intellij.openapi.options.Configurable
+import com.intellij.ui.JBColor
+import com.intellij.util.ui.JBUI
 import javax.swing.JCheckBox
 import javax.swing.JComboBox
 import javax.swing.JComponent
@@ -88,9 +90,13 @@ class GeneralConfigurable : Configurable {
         column.add(SettingsUi.section(CommitHelperBundle.message("settings.general.section.release")))
         column.add(SettingsUi.leftAligned(stagedOnly))
         column.add(SettingsUi.hint(CommitHelperBundle.message("settings.general.branchExamplesHint")))
-        column.add(SettingsUi.scrolling(branchExamplesArea, 80))
+        column.add(SettingsUi.scrolling(branchExamplesArea, 80).apply {
+            border = JBUI.Borders.customLine(JBColor.border(), 1)
+        })
         column.add(SettingsUi.hint(CommitHelperBundle.message("settings.general.tagRulesHint")))
-        column.add(SettingsUi.scrolling(tagRulesArea, 80))
+        column.add(SettingsUi.scrolling(tagRulesArea, 80).apply {
+            border = JBUI.Borders.customLine(JBColor.border(), 1)
+        })
 
         column.add(SettingsUi.section(CommitHelperBundle.message("settings.general.section.skipCi")))
         column.add(SettingsUi.hint(CommitHelperBundle.message("settings.general.skipCiHint")))
