@@ -30,22 +30,31 @@ object ReleaseFlowPrompts {
         examples: List<String>,
         branches: List<String>,
     ): String = buildString {
-        appendLine("You are naming the Git branch for the current change set.")
-        appendLine("The user supplied these branch-name examples. Follow their naming style freely; do not enforce SemVer or a fixed prefix:")
-        examples.filter { it.isNotBlank() }.forEach { appendLine("- " + it) }
+        appendLine("You are a Git branch naming assistant. Suggest ONE branch name for this change set.")
         appendLine()
-        appendLine("Recent local branches (for context, do not copy blindly):")
+        appendLine("User-supplied branch-name examples — these are the style authority. Infer the prefix, separators, casing and any number/version/date scheme from them; do not force SemVer or a generic prefix when the examples do not use one.")
+        val cleanExamples = examples.filter { it.isNotBlank() }.take(20)
+        if (cleanExamples.isEmpty()) appendLine("- (none supplied: use a short, lowercase, hyphenated description)")
+        else cleanExamples.forEach { appendLine("- " + it) }
+        appendLine("Do not copy an example verbatim; derive a name for the current change, following the examples' pattern.")
+        appendLine()
+        appendLine("Existing local branches (the suggestion must not duplicate any of these):")
         branches.take(60).forEach { appendLine("- " + it) }
         appendLine()
-        appendLine("Commit message:")
+        appendLine("Commit message (may have been edited by the user):")
         appendLine(commitMessage.take(4000))
         appendLine()
-        appendLine("Code change diff:")
+        appendLine("Code change diff excerpt (source of truth for what changed):")
         appendLine(diffText.take(12000))
         appendLine()
-        appendLine("Return STRICT JSON only, with no Markdown:")
-        appendLine("{\"branchName\":\"...\",\"reason\":\"...\"}")
-        appendLine("branchName must be a valid Git branch name, unique among the listed branches, and must not be blank.")
+        appendLine("Rules:")
+        appendLine("- Return one valid Git branch name: no whitespace, no .., ~, ^, :, ?, *, [ or \\, no leading '-', no trailing '/', no trailing '.', and not ending in .lock.")
+        appendLine("- Match the naming style of the examples exactly where they show a pattern. If they encode date/version/ticket data, continue that pattern; otherwise do not invent such data.")
+        appendLine("- Keep it short (at most 60 characters) and descriptive of this change rather than generic.")
+        appendLine("- Use the same language/case/separators as the examples; unique against the branch list above.")
+        appendLine()
+        appendLine("Return STRICT JSON only, with no Markdown or commentary:")
+        appendLine("{\"branchName\":\"...\",\"reason\":\"one short sentence\"}")
     }
 
     fun tagPrompt(
@@ -55,23 +64,29 @@ object ReleaseFlowPrompts {
         tagRules: String,
         existingTags: List<String>,
     ): String = buildString {
-        appendLine("You are creating an annotated Git tag name and its tag message.")
-        appendLine("User supplied tag examples/rules (verbatim — infer freely from them, do not apply a fixed formula):")
+        appendLine("You are a release tagging assistant. Suggest ONE annotated Git tag name and its tag message for this release.")
+        appendLine()
+        appendLine("User-supplied tag rules and examples — treat them as the authority for tag naming and tag-message content. Apply every explicit rule exactly; infer prefix, separators, date/version ordering, suffixes and casing from the examples instead of imposing a fixed SemVer or generic scheme on them.")
         appendLine(tagRules.take(4000))
         appendLine()
-        appendLine("Existing tags (avoid duplicates):")
+        appendLine("Existing tags (the suggestion must not duplicate any of these):")
         existingTags.take(80).forEach { appendLine("- " + it) }
         appendLine()
         appendLine("Branch: " + branchName)
-        appendLine("Commit message:")
+        appendLine("Commit message (may have been edited by the user):")
         appendLine(commitMessage.take(4000))
         appendLine()
-        appendLine("Code change diff:")
+        appendLine("Code change diff excerpt (source of truth for what changed):")
         appendLine(diffText.take(12000))
         appendLine()
-        appendLine("Return STRICT JSON only, with no Markdown:")
+        appendLine("Rules:")
+        appendLine("- tagName must match the examples' pattern, be a valid Git tag name and be unique. Do not wrap it in refs/tags/, quotes or whitespace.")
+        appendLine("- tagMessage must be the annotated tag message, in the same language as the commit message. Follow any tag-message rules/template the user supplied first.")
+        appendLine("- Otherwise write: one concise release summary line, then 1-5 short bullets covering only notable features/fixes that are supported by the commit message or diff. Do not list filenames unless essential; do not fabricate facts.")
+        appendLine("- Do not add Markdown headings or code fences.")
+        appendLine()
+        appendLine("Return STRICT JSON only, with no Markdown or commentary:")
         appendLine("{\"tagName\":\"...\",\"tagMessage\":\"...\"}")
-        appendLine("tagName must be a valid Git tag name and unique among existing tags. tagMessage is the annotated tag message.")
     }
 
     fun parseBranchName(raw: String): String? {
