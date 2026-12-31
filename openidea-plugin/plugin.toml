@@ -1,0 +1,70 @@
+id = "s9797456.commit-helper"
+name = "Commit Helper"
+version = "0.3.1"
+description = "LLM-assisted commit, push, and annotated tag flow for OpenIDEA workspaces."
+authors = ["s9797456"]
+homepage = "https://github.com/s9797456/git-commit-helper"
+license = "Apache-2.0"
+categories = ["vcs", "ai", "tools"]
+engines.openidea = "^1.3"
+wasm = "dist/plugin.wasm"
+
+[capabilities]
+required = [
+  "vcs.read",
+  "vcs.write",
+  "project.read",
+  "process:git",
+  "storage",
+  "secrets",
+  "net:api.openai.com",
+  "net:api.anthropic.com",
+  "net:generativelanguage.googleapis.com",
+  "net:127.0.0.1",
+  "net:localhost",
+]
+
+[[contributes.commands]]
+id = "flow"
+title = "Commit Helper: Commit / Push / Tag"
+category = "Commit Helper"
+
+[[contributes.commands]]
+id = "generate"
+title = "Commit Helper: Generate Commit Message"
+category = "Commit Helper"
+
+[[contributes.commands]]
+id = "compose"
+title = "Commit Helper: Compose Commit Message"
+category = "Commit Helper"
+
+[[contributes.commands]]
+id = "validate"
+title = "Commit Helper: Validate Commit Message"
+category = "Commit Helper"
+
+[[contributes.commands]]
+id = "test-connection"
+title = "Commit Helper: Test LLM Connection"
+category = "Commit Helper"
+
+[[contributes.menus]]
+menu = "commit.message"
+command = "generate"
+
+[[contributes.menus]]
+menu = "commit.message"
+command = "compose"
+
+[[contributes.commitChecks]]
+id = "commitlint"
+title = "Commit Helper: commitlint"
+
+[[contributes.secrets]]
+name = "api-key"
+label = "LLM API key"
+description = "API key for a cloud LLM provider (OpenAI, Anthropic, Gemini). Local Ollama and LM Studio need no key."
+
+[contributes.settings]
+schema = "settings.schema.json"
