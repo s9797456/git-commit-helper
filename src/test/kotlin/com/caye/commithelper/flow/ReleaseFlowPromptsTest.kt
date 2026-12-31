@@ -43,4 +43,25 @@ class ReleaseFlowPromptsTest {
         assertTrue(p.contains("feat: add flow"))
         assertTrue(p.contains("diff --git"))
     }
+
+    @Test
+    fun branchPromptTreatsExamplesAsStyleAuthorityAndEnforcesUniqueness() {
+        val p = ReleaseFlowPrompts.branchPrompt("feat: add flow", "diff --git a/A b/A", listOf("feat/00.01.00"), listOf("main"))
+        assertTrue(p.contains("style authority"))
+        assertTrue(p.contains("must not duplicate"))
+        assertTrue(p.contains("Do not copy an example verbatim"))
+        assertTrue(p.contains("at most 60 characters"))
+        assertTrue(p.contains("branchName"))
+    }
+
+    @Test
+    fun tagPromptRequiresAnnotatedMessageFromDiff() {
+        val p = ReleaseFlowPrompts.tagPrompt("feat: add flow", "diff --git a/A b/A", "feat/x", "v1.2.0\n1.2.1", listOf("v1.2.0"))
+        assertTrue(p.contains("tag rules and examples"))
+        assertTrue(p.contains("v1.2.0"))
+        assertTrue(p.contains("Existing tags"))
+        assertTrue(p.contains("annotated tag message"))
+        assertTrue(p.contains("1-5 short bullets"))
+        assertTrue(p.contains("do not fabricate facts"))
+    }
 }
