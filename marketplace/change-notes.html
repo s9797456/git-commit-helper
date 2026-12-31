@@ -1,3 +1,15 @@
+<h3>0.3.1</h3>
+<h4>功能项：</h4>
+<p>1、新增提交消息质量门禁：读取常见 commitlint 静态配置（.commitlintrc、.commitlintrc.json、.commitlintrc.yaml/.yml、package.json#commitlint），映射 type-enum、scope-enum、subject/header 长度、body/footer 等规则；默认只警告，可设置开启阻断；支持机械修复。</p>
+<p>2、新增 Compose Commit Message：type / scope / subject / body、breaking change 与 issue 辅助；scope 优先来自 commitlint scope-enum，其次来自变更顶层目录与最近提交 scope。</p>
+<p>3、新增 Ollama、LM Studio 本地模型预设，使用环回地址、无需 API Key，连接测试可从 /models 发现模型。</p>
+<p>4、补全 Orca 提交消息核心：自定义 prompt 后缀、按文件公平分配 diff 字符预算、生成过程可取消。</p>
+<h4>操作优化项：</h4>
+<p>1、提交消息框实时校验，问题可查看、可一键应用机械修复；生成、手改与 Compose 的消息都经过同一门禁。</p>
+<p>2、四个平台（IntelliJ、VS Code、Orca、OpenIDEA）同步至 0.3.1，并保持同一套功能语义。</p>
+<p>3、修复回环地址校验，只允许 HTTPS 或真正的 IPv4/IPv6 loopback HTTP 地址。</p>
+<h4>版本更新项：</h4>
+<p>1、IntelliJ 插件、VS Code 扩展、Orca 插件、OpenIDEA 插件版本统一为 0.3.1。</p>
 <h3>0.2.3</h3>
 <h4>功能项：</h4>
 <p>1、新增「Commit / Push / Tag（LLM）」流程：根据用户输入的 3 条分支名示例和当前代码变更生成分支名；从当前 HEAD 新建并切换分支；提供 commit、push、tag 三个独立勾选框；tag 使用独立规则/示例并生成 annotated tag 与 tag message；可选在打 tag 前 merge 到目标分支。</p>
