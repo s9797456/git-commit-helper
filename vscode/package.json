@@ -2,7 +2,7 @@
   "name": "commit-helper-me-tool",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.2.3",
+  "version": "0.3.1",
   "publisher": "me-tool",
   "license": "Apache-2.0",
   "repository": {
@@ -27,11 +27,13 @@
   "activationEvents": [
     "onCommand:commitHelper.generate",
     "onCommand:commitHelper.generateWithContext",
+    "onCommand:commitHelper.compose",
     "onCommand:commitHelper.format",
     "onCommand:commitHelper.setApiKey",
     "onCommand:commitHelper.testConnection",
     "onCommand:commitHelper.openSettings",
-    "onCommand:commitHelper.showOutput"
+    "onCommand:commitHelper.showOutput",
+    "onCommand:commitHelper.showValidationProblems"
   ],
   "main": "./extension.js",
   "extensionKind": [
@@ -39,8 +41,8 @@
   ],
   "scripts": {
     "test": "node --test",
-    "check": "node --check extension.js && node --check src/core.js",
-    "package": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && npx --yes @vscode/vsce@latest package --out dist/commit-helper-me-tool-0.2.3.vsix"
+    "check": "node --check extension.js && node --check src/core.js && node --check src/commitlint.js",
+    "package": "node -e \"require('fs').mkdirSync('dist',{recursive:true})\" && npx --yes @vscode/vsce@latest package --out dist/commit-helper-me-tool-0.3.1.vsix"
   },
   "contributes": {
     "commands": [
@@ -52,6 +54,11 @@
       {
         "command": "commitHelper.generateWithContext",
         "title": "%command.generateWithContext%",
+        "category": "%category%"
+      },
+      {
+        "command": "commitHelper.compose",
+        "title": "%command.compose%",
         "category": "%category%"
       },
       {
@@ -83,6 +90,11 @@
         "command": "commitHelper.releaseFlow",
         "title": "%command.releaseFlow%",
         "category": "%category%"
+      },
+      {
+        "command": "commitHelper.showValidationProblems",
+        "title": "%command.showValidationProblems%",
+        "category": "%category%"
       }
     ],
     "menus": {
@@ -96,6 +108,11 @@
           "command": "commitHelper.generateWithContext",
           "group": "navigation@2",
           "when": "scmProvider == git"
+        },
+        {
+          "command": "commitHelper.compose",
+          "group": "navigation@3",
+          "when": "scmProvider == git"
         }
       ]
     },
@@ -108,12 +125,16 @@
             "openai-compatible",
             "anthropic",
             "gemini",
+            "ollama",
+            "lmstudio",
             "local"
           ],
           "enumDescriptions": [
             "%config.provider.openai%",
             "%config.provider.anthropic%",
             "%config.provider.gemini%",
+            "%config.provider.ollama%",
+            "%config.provider.lmstudio%",
             "%config.provider.local%"
           ],
           "default": "openai-compatible",
@@ -259,6 +280,16 @@
           "type": "boolean",
           "default": true,
           "description": "%config.showReleaseAction.desc%"
+        },
+        "commitHelper.promptSuffix": {
+          "type": "string",
+          "default": "",
+          "description": "%config.promptSuffix.desc%"
+        },
+        "commitHelper.blockWriteOnError": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.blockWriteOnError.desc%"
         }
       }
     }
