@@ -1,0 +1,42 @@
+{
+  "properties": {
+    "commitPromptSuffix": {
+      "type": "string",
+      "title": "Custom commit prompt suffix",
+      "description": "Extra instructions appended to the commit message prompt.",
+      "multiline": true,
+      "default": ""
+    },
+    "maxDiffChars": {
+      "type": "integer",
+      "title": "Diff character budget",
+      "description": "Total characters of diff sent to the model, shared fairly across files.",
+      "minimum": 1000,
+      "default": 60000
+    },
+    "blockWriteOnError": {
+      "type": "boolean",
+      "title": "Block write when errors",
+      "description": "When enabled, commitlint errors block writing generated or composed commit messages and the commit check. Default: warnings only.",
+      "default": false
+    },
+    "commitTypes": {
+      "type": "string",
+      "title": "Commit types",
+      "description": "Comma-separated commit types used by the built-in validation rules when no commitlint config exists.",
+      "default": "feat, fix, refactor, docs, test, perf, chore, ci, build"
+    },
+    "ollamaBaseUrl": {
+      "type": "string",
+      "title": "Ollama base URL",
+      "description": "OpenAI-compatible endpoint of a local Ollama server. HTTPS or loopback HTTP only.",
+      "default": "http://127.0.0.1:11434/v1"
+    },
+    "lmStudioBaseUrl": {
+      "type": "string",
+      "title": "LM Studio base URL",
+      "description": "OpenAI-compatible endpoint of a local LM Studio server. HTTPS or loopback HTTP only.",
+      "default": "http://127.0.0.1:1234/v1"
+    }
+  }
+}
