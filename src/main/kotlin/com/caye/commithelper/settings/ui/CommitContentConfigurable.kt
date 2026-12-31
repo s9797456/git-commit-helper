@@ -150,15 +150,10 @@ class CommitContentConfigurable : Configurable {
     )
 
     private fun templateEditor(): JComponent {
-        val templateDetails = JPanel(BorderLayout(0, JBUI.scale(4))).apply {
-            add(SettingsUi.hint(CommitHelperBundle.message("settings.content.formatTemplateHint")), BorderLayout.NORTH)
-            add(SettingsUi.row(CommitHelperBundle.message("settings.content.itemLine"), itemLineField), BorderLayout.CENTER)
-            add(SettingsUi.hint(CommitHelperBundle.message("settings.content.itemLineHint")), BorderLayout.SOUTH)
-        }
         val editor = JPanel(BorderLayout(0, JBUI.scale(4))).apply {
             add(JBLabel(CommitHelperBundle.message("settings.content.formatTemplate")), BorderLayout.NORTH)
             add(SettingsUi.scrolling(formatArea, 170, 400), BorderLayout.CENTER)
-            add(templateDetails, BorderLayout.SOUTH)
+            add(SettingsUi.row(CommitHelperBundle.message("settings.content.itemLine"), itemLineField), BorderLayout.SOUTH)
         }
         val preview = JPanel(BorderLayout(0, JBUI.scale(4))).apply {
             add(JBLabel(CommitHelperBundle.message("settings.content.preview")), BorderLayout.NORTH)
