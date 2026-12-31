@@ -45,16 +45,27 @@ See [SECURITY-VERIFICATION-0.3.1.md](SECURITY-VERIFICATION-0.3.1.md). One Medium
 (loopback hostname prefix validation accepting `127.evil.example` for HTTP) was found in
 IntelliJ/OpenIDEA and fixed, with regression tests. Secret pattern scan: 0 hits.
 
-## Functional click verification — NOT COMPLETED
+## Functional click verification — PARTIAL (VS Code passed)
 
-- A Computer Use approval prompt for IntelliJ IDEA timed out the first time. After the user
-  explicitly approved clicking, access was granted, but the actual end-to-end plugin click
-  walkthrough was not completed during this run.
-- The VS Code isolated extension host was launched successfully with
-  `--extensionDevelopmentPath` and a private Git test repository, but Computer Use access
-  for Code timed out and was not granted; the window was closed afterwards.
-- What exists instead: automated command/action-flow tests for both platforms (IntelliJ 269,
-  VS Code 39), including Compose flow, validation gating, prompt suffix and local provider
-  logic, with a local mock/stub in place of real external keys.
+### VS Code — PASSED (2026-12-31)
 
-**Status: click verification remains incomplete; do not treat it as passed.**
+- After the user approved Computer Use access, the VS Code extension from the Marketplace
+  (me-tool.commit-helper-me-tool 0.3.1) was installed and loaded in the private Git test
+  repository `/tmp/gch-click-031` (folder trust accepted, window reloaded).
+- Command Palette → "Commit Helper: Compose Commit Message".
+- Entered type `feat`, custom scope `ui`, subject `click flow works`, empty body,
+  breaking change = yes with description `api change`, issue `PROJ-123`.
+- Preview was: `feat(ui)!: click flow works\n\nBREAKING CHANGE: api change\nRefs: PROJ-123`.
+  Clicked "写入" and then Source Control "提交".
+- `git log -1` in the test repository confirms commit `119a7aa4434f69b668ccfa080c30cf46e76cf269`
+  with exactly that subject and body; worktree was clean afterwards.
+
+### IntelliJ — NOT DONE
+
+- Computer Use access to IntelliJ IDEA was granted after user approval; the activation
+  attempt was explored but the 0.3.1 plugin was not installed/reloaded and the end-to-end
+  IntelliJ click walkthrough was not completed.
+- The automated IntelliJ suite (269 tests) still passes.
+
+**Status: VS Code actual click flow passed; IntelliJ click verification remains incomplete.**
+Overall click verification is therefore not fully complete.
