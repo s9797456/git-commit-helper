@@ -33,7 +33,7 @@
 
 - [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=me-tool.commit-helper-me-tool), 확장 ID `me-tool.commit-helper-me-tool`
 - Marketplace에는 Trusted Publishing으로 제출되었습니다. 검증이 끝나기 전에는
-  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.3)의 VSIX를 설치하세요.
+  [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.3.1)의 VSIX를 설치하세요.
 - VS Code에서 **Extensions → ... → Install from VSIX...**
 
 ## 기능
@@ -48,7 +48,11 @@
 - **상태 색상** — 추가, 수정, 삭제, 이름 변경 파일을 색상으로 구분.
 - **네이티브 Push** — 분할 흐름에서 IntelliJ VCS Push 페이지를 엽니다.
 - **Issue/CI 지원** — 브랜치/최근 커밋에서 `{issue}` 추출, Skip CI, changelog/PR 설명 미리보기.
-- **4개 언어** — English, 简体中文, 日本語, 한국어.
+- - **커밋 메시지 품질 게이트** — commitlint 호환 정적 설정, 기본은 경고·선택 차단·기계적 수정.
+- **Compose Commit Message** — type / scope / subject / body, breaking change·issue 도우미.
+- **로컬 모델 프리셋** — Ollama와 LM Studio를 루프백에서 사용, API 키 불필요.
+- **프롬프트 제어 확장** — 사용자 prompt suffix, 파일별 공정 diff 예산, 생성 취소.
+**4개 언어** — English, 简体中文, 日本語, 한국어.
 - **개인정보 보호** — API 키는 IDE 자격 증명 저장소에 보관, 텔레메트리 없음.
 
 ## 스마트 커밋 분할
@@ -63,7 +67,7 @@
 선택한 모든 파일은 정확히 하나의 그룹에 속해야 합니다. 알 수 없거나 누락/중복된 파일이 있으면
 계획을 거부합니다. 잘못된 출력은 한 번 재시도하고, 이후 결정적 그룹화로 폴백합니다.
 
-> 0.2.3의 스마트 분할은 **파일 단위**입니다. 한 파일 내부의 hunk를 나누지는 않습니다.
+> 0.3.1의 스마트 분할은 **파일 단위**입니다. 한 파일 내부의 hunk를 나누지는 않습니다.
 
 ## 안전 경계
 
