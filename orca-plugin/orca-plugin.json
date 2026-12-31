@@ -1,0 +1,129 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "git-commit-helper",
+  "name": "Commit Helper",
+  "version": "0.3.1",
+  "description": "LLM-assisted commit message, branch, and annotated tag flow for Orca workspaces.",
+  "engines": {
+    "orca": ">=1.4.247"
+  },
+  "pluginApi": 1,
+  "main": "main.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "release",
+        "title": "Commit Helper",
+        "icon": "branch",
+        "entry": "panel.html",
+        "ui": "html"
+      }
+    ],
+    "settings": [
+      {
+        "key": "provider",
+        "title": "LLM provider",
+        "type": "string",
+        "enum": [
+          "openai-compatible",
+          "anthropic",
+          "gemini",
+          "ollama",
+          "lm-studio"
+        ],
+        "enumLabels": [
+          "OpenAI-compatible",
+          "Anthropic",
+          "Gemini",
+          "Ollama (local)",
+          "LM Studio (local)"
+        ],
+        "default": "openai-compatible",
+        "description": "Cloud providers need an API key. Ollama and LM Studio reuse the OpenAI-compatible client and need no key."
+      },
+      {
+        "key": "baseUrl",
+        "title": "Base URL",
+        "type": "string",
+        "default": "https://api.openai.com/v1",
+        "description": "HTTPS, or loopback HTTP (localhost, 127.0.0.1, ::1). Local presets fill this in."
+      },
+      {
+        "key": "model",
+        "title": "Model",
+        "type": "string",
+        "default": "gpt-4o-mini"
+      },
+      {
+        "key": "branchExamples",
+        "title": "Branch name examples",
+        "description": "LLM branch-name examples; one per line (3 recommended).",
+        "type": "string",
+        "multiline": true,
+        "default": "feat/00.01.00\nfeat/v00.01.01\nfeat/00.02.00"
+      },
+      {
+        "key": "tagRules",
+        "title": "Tag rules / examples",
+        "description": "LLM tag examples; one per line.",
+        "type": "string",
+        "multiline": true,
+        "default": "v00.01.00.261224.02.dev\nv00.01.00.261224.01.Beta"
+      },
+      {
+        "key": "stagedOnly",
+        "title": "Staged-only changes",
+        "description": "Read only git staged changes for generation.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "commitTypes",
+        "title": "Commit types",
+        "description": "Comma separated types used by the built-in validator (when no commitlint config exists) and by Compose.",
+        "type": "string",
+        "default": "feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert"
+      },
+      {
+        "key": "blockOnErrors",
+        "title": "Block write when errors",
+        "description": "Block applying/generated messages and commits when commitlint rules at level 2 report errors. Warnings never block.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "customPromptSuffix",
+        "title": "Custom commit prompt suffix",
+        "description": "Appended to the end of the commit message prompt.",
+        "type": "string",
+        "multiline": true,
+        "default": "",
+        "placeholder": "Extra instructions for the commit message model"
+      },
+      {
+        "key": "diffBudget",
+        "title": "Diff character budget",
+        "description": "Maximum diff characters sent to the model, split fairly across files.",
+        "type": "integer",
+        "default": 12000,
+        "minimum": 1000,
+        "maximum": 200000
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
+}
