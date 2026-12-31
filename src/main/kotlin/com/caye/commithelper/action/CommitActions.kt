@@ -5,6 +5,8 @@ import com.caye.commithelper.adapter.CommitContextAdapter
 import com.caye.commithelper.adapter.CommitMessageTarget
 import com.caye.commithelper.collect.GitOps
 import com.caye.commithelper.collect.GitRootLocator
+import com.caye.commithelper.commitlint.CommitMessageLintRegistry
+import com.caye.commithelper.commitlint.CommitlintGate
 import com.caye.commithelper.i18n.CommitHelperBundle
 import com.caye.commithelper.issue.IssueKeyExtractor
 import com.caye.commithelper.model.ExtraContext
@@ -213,6 +215,20 @@ object CommitHelperFlow {
             Notifier.warn(project, blankMessage)
             return
         }
+        val lint = try {
+            CommitlintGate.lint(project, context, outcome.text)
+        } catch (e: Exception) {
+            LOG.warn("Commit Helper: commitlint validation failed", e)
+            null
+        }
+        if (lint != null && CommitHelperSettings.getInstance().state.blockOnValidationErrors && lint.hasErrors) {
+            Notifier.warn(
+                project,
+                CommitHelperBundle.message("commitlint.blocked", lint.errors.size, CommitlintGate.describe(lint)),
+                retry = { organize(project, context, useLlm = true) },
+            )
+            return
+        }
         try {
             CommitMessageWriter.write(project, context.target, outcome.text, allowAppend)
         } catch (e: Exception) {
@@ -225,7 +241,12 @@ object CommitHelperFlow {
         }
         CommitBoxSizing.afterWrite(context.messageComponent)
 
-        val detail = outcome.warning?.let { "\n\n" + it }.orEmpty()
+        val lintDetail = if (lint != null && (lint.hasProblems || lint.config.warning != null)) {
+            "\n\n" + CommitlintGate.describe(lint)
+        } else {
+            ""
+        }
+        val detail = outcome.warning?.let { "\n\n" + it }.orEmpty() + lintDetail
         when {
             outcome.usedFallback && outcome.errorMessage != null -> Notifier.warn(
                 project,
@@ -236,7 +257,7 @@ object CommitHelperFlow {
                 project,
                 CommitHelperBundle.message("notification.localFallbackInserted", outcome.providerLabel) + detail,
             )
-            outcome.warning != null -> Notifier.warn(
+            outcome.warning != null || lint?.hasProblems == true -> Notifier.warn(
                 project,
                 CommitHelperBundle.message("notification.generated", outcome.providerLabel) + detail,
             )
@@ -274,6 +295,9 @@ object CommitActionVisibility {
         e.presentation.isVisible = visible
         e.presentation.isEnabled = e.project != null
         localize(e, textKey, descriptionKey)
+        // The action update is a reliable moment to install live commitlint validation for
+        // the commit message box (the editor may predate CommitMessage's document user data).
+        CommitMessageLintRegistry.attachFromDataContext(e.dataContext)
     }
 
     /** Localized label/tooltip; the plugin.xml attributes remain the English fallback. */
