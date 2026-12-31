@@ -6,7 +6,7 @@ Date: 2026-12-31.
 
 | Platform | Result |
 |---|---|
-| IntelliJ | 269 tests passed, 0 failures |
+| IntelliJ | 275 tests passed, 0 failures (post-0.3.1 follow-up included) |
 | VS Code | 39 tests passed, 0 failures |
 | Orca | 35 tests passed, 0 failures |
 | OpenIDEA | 28 tests passed, 0 failures |
@@ -65,7 +65,22 @@ IntelliJ/OpenIDEA and fixed, with regression tests. Secret pattern scan: 0 hits.
 - Computer Use access to IntelliJ IDEA was granted after user approval; the activation
   attempt was explored but the 0.3.1 plugin was not installed/reloaded and the end-to-end
   IntelliJ click walkthrough was not completed.
-- The automated IntelliJ suite (269 tests) still passes.
+- The automated IntelliJ suite (275 tests after the follow-up fixes) still passes.
 
 **Status: VS Code actual click flow passed; IntelliJ click verification remains incomplete.**
 Overall click verification is therefore not fully complete.
+
+## Post-0.3.1 follow-up fixes (unreleased)
+
+- Usage Guide copy buttons now copy the real built-in defaults: Format template is
+  `{subject}\n\n{items}\n`, Item line is `- [{type}]{scope} {text}`, and the sample is a
+  real `MessageRenderer` render of the sample message (instead of `{items}` / `{text}` and
+  the stale "Added[if any]..." placeholder).
+- Commit Content template labels are plain field names; a short hint plus an example panel
+  now shows the rendered sample and maps every placeholder (`{subject}`, `{items}`, `{issue}`,
+  `{skeleton}`, `{type}`, `{scope}`, `{scopeRaw}`, `{text}`) to its value in the example.
+- Release Flow prompts were rewritten: branch names now treat user examples as the style
+  authority, avoid duplicates and enforce valid/ref rules and length; tag prompts apply
+  user rules/examples exactly and require a concise, grounded annotated tag message in the
+  commit-message language.
+- Added `GuideCopyValuesTest` and prompt regression assertions; IntelliJ suite now 275/275.
