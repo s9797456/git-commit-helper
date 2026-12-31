@@ -33,7 +33,7 @@ Available for **IntelliJ Platform 2024.1+** and **VS Code 1.90+**.
 
 - [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=me-tool.commit-helper-me-tool) — extension ID `me-tool.commit-helper-me-tool`.
 - The Marketplace listing was submitted under Trusted Publishing. While verification is pending,
-  install the VSIX from [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.2.3).
+  install the VSIX from [GitHub Releases](https://github.com/s9797456/git-commit-helper/releases/tag/v0.3.1).
 - In VS Code: **Extensions → ... → Install from VSIX...**.
 
 ## Features
@@ -50,7 +50,11 @@ Available for **IntelliJ Platform 2024.1+** and **VS Code 1.90+**.
 - **Native Push** — the split flow opens IntelliJ's own VCS Push page; remote and branch options stay native.
 - **Issue and CI helpers** — `{issue}` extraction from the branch/recent commits, Skip CI presets,
   changelog/PR description preview.
-- **Four UI/output languages** — English, Simplified Chinese, Japanese, Korean.
+- - **Commit message quality gate** — commitlint-compatible static config, warning-first by default, optional blocking and mechanical fixes.
+- **Compose Commit Message** — type / scope / subject / body with breaking-change and issue helpers.
+- **Local model presets** — Ollama and LM Studio over loopback, no API key required.
+- **More prompt control** — custom prompt suffix, fair per-file diff budget, cancellable generation.
+**Four UI/output languages** — English, Simplified Chinese, Japanese, Korean.
 - **Privacy by default** — API keys in the IDE credential store, no telemetry.
 
 ## Smart commit split
@@ -65,7 +69,7 @@ Available for **IntelliJ Platform 2024.1+** and **VS Code 1.90+**.
 The model must assign every checked file to exactly one group. Unknown, missing or duplicate files
 reject the plan. Invalid output is retried once, then falls back to deterministic grouping.
 
-> Smart split is **file-level** in 0.2.3. It does not split individual hunks inside one file.
+> Smart split is **file-level** in 0.3.1. It does not split individual hunks inside one file.
 
 ## Safety boundaries
 
