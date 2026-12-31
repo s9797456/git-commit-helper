@@ -40,6 +40,7 @@ import com.caye.commithelper.template.PromptBuilder
 import com.caye.commithelper.template.SkeletonReader
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
@@ -140,9 +141,9 @@ class CommitHelperService(private val project: Project) {
 
         val provider = state.provider
         val protocol = LlmProtocols.of(provider)
-        val apiKey = ApiKeyStore.get(provider)
+        val apiKey = ApiKeyStore.get(provider).orEmpty()
 
-        if (!useLlm || protocol == null || apiKey.isNullOrBlank()) {
+        if (!useLlm || protocol == null || (provider.requiresApiKey && apiKey.isBlank())) {
             val reason = when {
                 !useLlm -> null
                 protocol == null -> null // "Local only" is a configuration, not a failure
@@ -184,10 +185,11 @@ class CommitHelperService(private val project: Project) {
                 types = state.commitTypes,
                 extraContext = extra?.promptText(),
                 freeText = freeText,
+                promptSuffix = state.commitPromptSuffix,
             )
             val config = settings.configFor(provider)
             val client = LlmClient(protocol, config, apiKey)
-            val raw = client.complete(prompt)
+            val raw = client.complete(prompt, indicator = indicator)
             log.info(
                 "Commit Helper: model response for " + provider.name + "/" + config.model +
                     ": " + raw.length + " chars, prompt " + prompt.length + " chars, mode=" +
@@ -202,6 +204,7 @@ class CommitHelperService(private val project: Project) {
                     val retry = client.complete(
                         prompt + FreeTextMessage.RETRY_INSTRUCTION,
                         maxTokens = (config.maxTokens * 2).coerceAtMost(8192),
+                        indicator = indicator,
                     )
                     candidate = FreeTextMessage.normalize(retry)
                     errors = FreeTextMessage.validate(candidate, types)
@@ -228,7 +231,7 @@ class CommitHelperService(private val project: Project) {
                     warning = missingDiffWarning,
                 )
             }
-            val parsed = usable(LlmResponseParser.parse(raw)) ?: usable(retryWithCompactPrompt(client, prompt, config))
+            val parsed = usable(LlmResponseParser.parse(raw)) ?: usable(retryWithCompactPrompt(client, prompt, config, indicator))
                 ?: throw IllegalStateException(CommitHelperBundle.message("error.invalidJson"))
             val finalMessage = parsed.copy(issue = parsed.issue ?: issue)
             val rendered = render(finalMessage)
@@ -260,6 +263,8 @@ class CommitHelperService(private val project: Project) {
                 sampled = filterResult.sampled,
                 warning = missingDiffWarning,
             )
+        } catch (e: ProcessCanceledException) {
+            throw e
         } catch (e: Exception) {
             log.warn("Commit Helper: generation failed: " + e.javaClass.simpleName + ": " + e.message)
             GenerationOutcome(
@@ -306,8 +311,8 @@ class CommitHelperService(private val project: Project) {
         )
         val provider = state.provider
         val protocol = LlmProtocols.of(provider)
-        val apiKey = ApiKeyStore.get(provider)
-        if (protocol == null || apiKey.isNullOrBlank()) {
+        val apiKey = ApiKeyStore.get(provider).orEmpty()
+        if (protocol == null || (provider.requiresApiKey && apiKey.isBlank())) {
             return attachDiffs(
                 SplitPlanParser.fallback(files, language).copy(
                     errorMessage = if (protocol == null) null else {
@@ -334,7 +339,7 @@ class CommitHelperService(private val project: Project) {
         val config = settings.configFor(provider)
         val client = LlmClient(protocol, config, apiKey)
         return try {
-            val raw = client.complete(prompt)
+            val raw = client.complete(prompt, indicator = indicator)
             log.info("Commit Helper: split response " + raw.length + " chars, prompt " + prompt.length + " chars")
             var plan = SplitPlanParser.parse(raw)
             var errors = plan?.let { SplitPlanParser.validate(it, files.map { file -> file.path }) }.orEmpty()
@@ -344,7 +349,7 @@ class CommitHelperService(private val project: Project) {
 Return STRICTLY valid JSON only. Every exact checked path must appear in exactly one group.
 Do not invent paths. Use 1-6 groups; each group needs subject, body and files.
 """
-                val retry = client.complete(retryPrompt, maxTokens = (config.maxTokens * 2).coerceAtMost(8192))
+                val retry = client.complete(retryPrompt, maxTokens = (config.maxTokens * 2).coerceAtMost(8192), indicator = indicator)
                 plan = SplitPlanParser.parse(retry)
                 errors = plan?.let { SplitPlanParser.validate(it, files.map { file -> file.path }) }.orEmpty()
             }
@@ -359,6 +364,8 @@ Do not invent paths. Use 1-6 groups; each group needs subject, body and files.
             } else {
                 attachDiffs(plan, files)
             }
+        } catch (e: ProcessCanceledException) {
+            throw e
         } catch (e: Exception) {
             log.warn("Commit Helper: split generation failed: " + e.javaClass.simpleName + ": " + e.message)
             attachDiffs(SplitPlanParser.fallback(files, language).copy(errorMessage = e.message ?: e.javaClass.simpleName), files)
@@ -396,8 +403,8 @@ Do not invent paths. Use 1-6 groups; each group needs subject, body and files.
         val state = settings.state
         val provider = state.provider
         val protocol = LlmProtocols.of(provider)
-        val apiKey = ApiKeyStore.get(provider)
-        if (protocol == null || apiKey.isNullOrBlank()) {
+        val apiKey = ApiKeyStore.get(provider).orEmpty()
+        if (protocol == null || (provider.requiresApiKey && apiKey.isBlank())) {
             return GenerationOutcome(
                 text = "",
                 usedFallback = true,
@@ -424,11 +431,12 @@ Do not invent paths. Use 1-6 groups; each group needs subject, body and files.
             types = state.commitTypes,
             currentMessage = current,
             guidance = if (promptProfile.outputMode == PromptOutputMode.FREE_TEXT) "" else promptProfile.prompt,
+            promptSuffix = state.commitPromptSuffix,
         )
         indicator?.text = CommitHelperBundle.message("progress.reformattingMessage")
         return try {
-            val raw = client.complete(prompt)
-            val parsed = LlmResponseParser.parse(raw) ?: retryWithCompactPrompt(client, prompt, config)
+            val raw = client.complete(prompt, indicator = indicator)
+            val parsed = LlmResponseParser.parse(raw) ?: retryWithCompactPrompt(client, prompt, config, indicator)
                 ?: throw IllegalStateException(CommitHelperBundle.message("error.invalidJson"))
             val preservedIssue = parsed.issue ?: IssueKeyExtractor.extract(null, listOf(current))
             val rendered = MessageRenderer.render(
@@ -454,6 +462,8 @@ Do not invent paths. Use 1-6 groups; each group needs subject, body and files.
                 usedFallback = false,
                 providerLabel = provider.localizedName(),
             )
+        } catch (e: ProcessCanceledException) {
+            throw e
         } catch (e: Exception) {
             GenerationOutcome(
                 text = "",
@@ -472,6 +482,7 @@ Do not invent paths. Use 1-6 groups; each group needs subject, body and files.
         client: LlmClient,
         prompt: String,
         config: ProviderConfig,
+        indicator: ProgressIndicator? = null,
     ): GeneratedMessage? {
         val compact = prompt + """
 
@@ -480,8 +491,10 @@ The items array must contain at least 1 item; at most 8 items; each item text at
 If there is a subject but no usable item, put the concrete change in one item instead of returning an empty array.
 """
         return try {
-            val raw = client.complete(compact, maxTokens = (config.maxTokens * 2).coerceAtMost(8192))
+            val raw = client.complete(compact, maxTokens = (config.maxTokens * 2).coerceAtMost(8192), indicator = indicator)
             LlmResponseParser.parse(raw)
+        } catch (e: ProcessCanceledException) {
+            throw e
         } catch (_: Exception) {
             null
         }
