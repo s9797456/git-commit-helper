@@ -509,7 +509,7 @@ com.caye.commithelper
        Format template，生成结果出现字面量或为空；第二个 [项目设置 - 工具 - Commit Helper] 入口与
        全局入口分离；设置页固定 880px，窗口变宽时右侧留白。
      - 新手指南：设置新增第 5 个 tab「使用指南」，内容包括 3 步配置、三个动作说明、提示词/模板
-       占位符表、两个字段的正确值（`{items}` / `{text}`）、把标签或 `{text}` 粘进 Format template 的
+       占位符表、两个字段的默认值（`{subject}\n\n{items}\n` / `- [{type}]{scope} {text}`）、把标签或 `{text}` 粘进 Format template 的
        反例、项目级/全局关系、`.gitmessage` 覆盖与排错清单；顶部实时显示配置自检结果，并提供
        三个复制按钮（Format template、Item line、示例消息）。
      - 首次引导：新增 app 级 `onboardingShown` 标记；首次点击提交面板动作时发一次通知，按钮
