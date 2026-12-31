@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Commitlint-compatible static quality gate with warning-first defaults, optional blocking, mechanical fixes.
+- Compose Commit Message flow with type/scope/subject/body, breaking-change and issue helpers.
+- Ollama / LM Studio local model presets with /models discovery.
+- Custom prompt suffix, fair per-file diff budget, cancellable generation.
+
 ## 0.2.3
 
 - Add LLM branch/tag suggestions, independent commit / push / tag checkboxes, annotated tag with LLM message, optional pre-tag merge, staged-only mode.
