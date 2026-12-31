@@ -25,7 +25,7 @@
   "config.scope.all": "读取全部已跟踪变更（暂存 + 未暂存）以及未跟踪文件",
   "config.confirm.desc": "发送 diff 给提供商前先确认。",
   "config.includeDiff.desc": "发送 unified diff；关闭时只发送文件列表。",
-  "config.maxDiffChars.desc": "发送给模型的最大 diff 字符数，超出会截断。",
+  "config.maxDiffChars.desc": "发送给模型的最大 diff 字符数；超出时按文件公平分配预算。",
   "config.maxTokens.desc": "模型响应的最大输出 token 数。",
   "config.timeout.desc": "请求超时时间（秒）。",
   "config.temperature.desc": "生成温度。",
@@ -37,5 +37,11 @@
   "config.stagedOnly.desc": "生成提交消息时仅使用已暂存的变更。",
   "config.branchExamples.desc": "用于 LLM 的分支名示例（建议 3 条）。",
   "config.tagRules.desc": "用于 LLM 的 tag 示例/规则，独立于分支名。",
-  "config.showReleaseAction.desc": "显示一键 提交/推送/Tag（LLM）命令。"
+  "config.showReleaseAction.desc": "显示一键 提交/推送/Tag（LLM）命令。",
+  "command.compose": "编写提交消息（Compose）",
+  "command.showValidationProblems": "查看提交消息校验问题",
+  "config.provider.ollama": "Ollama 本地服务（无需 API Key）",
+  "config.provider.lmstudio": "LM Studio 本地服务（无需 API Key）",
+  "config.promptSuffix.desc": "追加到提交消息提示词末尾的自定义补充说明。",
+  "config.blockWriteOnError.desc": "commitlint 规则报错时阻止写入生成/编写的消息。默认关闭：只警告。"
 }
