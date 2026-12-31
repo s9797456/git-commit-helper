@@ -14,6 +14,8 @@ fun ProviderKind.localizedName(): String = when (this) {
     ProviderKind.OPENAI_COMPATIBLE -> CommitHelperBundle.message("provider.openAiCompatible")
     ProviderKind.ANTHROPIC -> CommitHelperBundle.message("provider.anthropic")
     ProviderKind.GEMINI -> CommitHelperBundle.message("provider.gemini")
+    ProviderKind.OLLAMA -> CommitHelperBundle.message("provider.ollama")
+    ProviderKind.LM_STUDIO -> CommitHelperBundle.message("provider.lmStudio")
     ProviderKind.LOCAL_ONLY -> CommitHelperBundle.message("provider.localOnly")
 }
 
