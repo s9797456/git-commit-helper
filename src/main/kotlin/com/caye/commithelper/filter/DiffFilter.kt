@@ -118,28 +118,37 @@ object DiffFilter {
         }
 
         val prepared = kept.map { truncate(it, maxLinesPerFile) }
-        val bySize = prepared.sortedByDescending { it.changedLines }
+        // Fair per-file allocation: every file gets a share of the total budget, leftovers
+        // flow to the larger files instead of a first-come-first-served spend on the biggest.
+        val withDiff = prepared.filter { it.diffText.isNotEmpty() }
+        val withoutDiff = prepared.filter { it.diffText.isEmpty() }
+        val blocks = withDiff.map { renderBlock(it) }
+        val shares = fairShares(blocks.map { it.length }, maxTotalChars)
 
-        val included = ArrayList<FileChange>(bySize.size)
+        val included = ArrayList<FileChange>(prepared.size)
+        val truncated = ArrayList<String>()
         val sb = StringBuilder()
-        var used = 0
-        for (f in bySize) {
-            val block = renderBlock(f)
-            if (f.diffText.isEmpty()) {
-                // No diff content collected: file list only, keep it (cheap).
-                included.add(f)
+        for (i in withDiff.indices) {
+            val file = withDiff[i]
+            val block = blocks[i]
+            val share = shares[i]
+            if (share <= 0) {
+                omitted.add(file.path)
                 continue
             }
-            if (used + block.length > maxTotalChars) {
-                omitted.add(f.path)
-                continue
+            if (share >= block.length) {
+                sb.append(block)
+                included.add(file)
+            } else {
+                sb.append(truncateBlock(block, share))
+                truncated.add(file.path)
+                included.add(file)
             }
-            used += block.length
-            sb.append(block)
-            included.add(f)
         }
+        // No diff content collected: file list only, keep it (cheap).
+        included.addAll(withoutDiff)
 
-        val sampled = omitted.isNotEmpty()
+        val sampled = omitted.isNotEmpty() || truncated.isNotEmpty()
         val fileList = renderFileList(kept)
         val diffText = buildString {
             if (sampled) {
@@ -149,6 +158,11 @@ object DiffFilter {
                 append(" file(s) omitted (noise rules or size limits): ")
                 append(omitted.sorted().take(50).joinToString(", "))
                 if (omitted.size > 50) append(", ...")
+                if (truncated.isNotEmpty()) {
+                    append("\n").append(truncated.size)
+                    append(" file(s) truncated to fit the shared diff budget: ")
+                    append(truncated.sorted().take(50).joinToString(", "))
+                }
                 append("\n\n")
             }
             append(sb)
@@ -162,6 +176,43 @@ object DiffFilter {
             sampled = sampled,
             totalFilesSeen = files.size,
         )
+    }
+
+    /**
+     * Water-filling allocation: each file gets an equal share of the remaining budget, and any
+     * unused part (a small file) flows to the bigger files. Total is always <= [budget].
+     */
+    internal fun fairShares(demands: List<Int>, budget: Int): IntArray {
+        val shares = IntArray(demands.size)
+        val order = demands.indices.sortedBy { demands[it] }
+        var remaining = budget.coerceAtLeast(0)
+        var count = demands.size
+        for (index in order) {
+            if (count <= 0) break
+            val share = remaining / count
+            if (demands[index] <= share) {
+                shares[index] = demands[index]
+                remaining -= demands[index]
+            } else {
+                shares[index] = share
+                remaining -= share
+            }
+            count--
+        }
+        return shares
+    }
+
+    /** Cuts a rendered diff block at a line boundary and adds a truncation marker. */
+    internal fun truncateBlock(block: String, limit: Int): String {
+        if (limit <= 0) return ""
+        if (block.length <= limit) return block
+        val marker = "\n... [truncated to fit the shared diff budget]\n"
+        val room = limit - marker.length
+        if (room <= 0) return block.take(limit)
+        val cut = block.take(room)
+        val at = cut.lastIndexOf('\n')
+        val body = if (at >= 0) cut.substring(0, at) else cut
+        return body + marker
     }
 
     fun truncate(file: FileChange, maxLinesPerFile: Int): FileChange {
